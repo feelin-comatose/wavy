@@ -18,6 +18,7 @@ mod fx;
 mod theme;
 mod viz;
 mod foryou;
+mod albums;
 use theme::p as th;
 
 use eframe::egui::{self, Align, Align2, Color32, ColorImage, CornerRadius, FontId, Id, Layout, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, TextureOptions, Vec2};
@@ -46,7 +47,7 @@ fn openings() -> &'static str { l!("Опенинги", "Openings") }
 enum Sleep { At(Instant), EndOfTrack }
 
 #[derive(Clone, PartialEq)]
-enum View { Library, Liked, Stats, Playlist(String), Search, ForYou, Anime, AnimeTitle(String), Smart(String) }
+enum View { Library, Albums, Album(String), Liked, Stats, Playlist(String), Search, ForYou, Anime, AnimeTitle(String), Smart(String) }
 
 #[derive(Clone)]
 enum ShazamState { Listening, Found(Found), NotFound, Error(String), Adding }
@@ -550,7 +551,12 @@ impl App {
             View::Liked => s.lib.liked.iter().filter(|t| s.lib.tracks.contains_key(*t)).cloned().collect(),
             View::Playlist(id) => s.lib.playlists.iter().find(|p| &p.id == id).map(|p| p.track_ids.iter().filter(|t| s.lib.tracks.contains_key(*t)).cloned().collect()).unwrap_or_default(),
             View::Search => return self.results.iter().map(|t| t.id.clone()).collect(),
-            View::Anime | View::AnimeTitle(_) | View::Stats | View::ForYou => return vec![],
+            View::Anime | View::AnimeTitle(_) | View::Stats | View::ForYou | View::Albums => return vec![],
+            // album order (track numbers), only filtered
+            View::Album(key) => {
+                let q = self.filter.trim().to_lowercase();
+                return s.albums().into_iter().find(|a| &a.key == key).map(|a| a.ids).unwrap_or_default().into_iter().filter(|id| q.is_empty() || s.lib.tracks.get(id).is_some_and(|t| format!("{} {}", t.title, t.artist).to_lowercase().contains(&q))).collect();
+            }
             View::Smart(rule) => {
                 let q = self.filter.trim().to_lowercase();
                 return s.smart(rule).into_iter().filter(|id| q.is_empty() || s.lib.tracks.get(id).is_some_and(|t| format!("{} {} {}", t.title, t.artist, t.album).to_lowercase().contains(&q))).collect();
@@ -2222,6 +2228,7 @@ impl App {
         });
         ui.add_space(14.0);
         if nav(ui, l!("\u{E340}  Библиотека", "\u{E340}  Library"), self.view == View::Library, None).clicked() { acts.push(Act::View(View::Library)); }
+        if nav(ui, l!("\u{ECAC}  Альбомы", "\u{ECAC}  Albums"), matches!(self.view, View::Albums | View::Album(_)), None).clicked() { acts.push(Act::View(View::Albums)); }
         let n_liked = { let s = self.store.lock().unwrap(); s.lib.liked.iter().filter(|t| s.lib.tracks.contains_key(*t)).count() };
         if nav(ui, l!("\u{E2A8}  Любимое", "\u{E2A8}  Liked"), self.view == View::Liked, (n_liked > 0).then_some(n_liked)).clicked() { acts.push(Act::View(View::Liked)); }
         if nav(ui, l!("\u{E150}  Итоги", "\u{E150}  Recap"), self.view == View::Stats, None).clicked() { acts.push(Act::View(View::Stats)); }
@@ -2288,9 +2295,12 @@ impl App {
     }
 
     fn header(&mut self, ui: &mut egui::Ui, ids: &[String], acts: &mut Vec<Act>) {
+        let album = if let View::Album(key) = &self.view { self.store.lock().unwrap().albums().into_iter().find(|a| &a.key == key) } else { None };
         let (eyebrow, title, pl) = {
             let s = self.store.lock().unwrap();
             match &self.view {
+                View::Album(_) => (l!("АЛЬБОМ", "ALBUM"), album.as_ref().map(|a| a.name.clone()).unwrap_or_default(), None),
+                View::Albums => (l!("КОЛЛЕКЦИЯ", "COLLECTION"), l!("Альбомы", "Albums").to_string(), None),
                 View::Library => (l!("КОЛЛЕКЦИЯ", "COLLECTION"), l!("Библиотека", "Library").to_string(), None),
                 View::Liked => (l!("КОЛЛЕКЦИЯ", "COLLECTION"), l!("Любимое", "Liked").to_string(), None),
                 View::Smart(r) => (l!("УМНЫЙ ПЛЕЙЛИСТ", "SMART PLAYLIST"), wavy_core::store::SMART.iter().find(|x| x.0 == r).map(|x| wavy_core::i18n::tr(x.1).to_string()).unwrap_or_default(), None),
@@ -2318,12 +2328,13 @@ impl App {
                 });
             }
             let hovered = pl.is_some() && ui.rect_contains_pointer(r);
-            match cover.filter(|_| pl.is_some()).and_then(|c| self.thumbs.get(&c, 240)) {
+            let cover = if album.is_some() { album.as_ref().and_then(|a| a.cover.clone()) } else { cover.filter(|_| pl.is_some()) };
+            match cover.and_then(|c| self.thumbs.get(&c, 240)) {
                 Some(t) => { ui.painter().image(t.id(), r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE); }
                 None => {
                     ui.painter().rect_filled(r, 14, th().bg3);
                     ui.painter().rect_stroke(r, 14, Stroke::new(1.0, th().line), egui::StrokeKind::Inside);
-                    ui.painter().text(r.center(), Align2::CENTER_CENTER, match self.view { View::Search => "\u{E30C}", View::Liked => "\u{E2A8}", _ => "\u{E340}" }, FontId::new(44.0, if self.view == View::Liked { egui::FontFamily::Name("fill".into()) } else { egui::FontFamily::Proportional }), th().accent);
+                    ui.painter().text(r.center(), Align2::CENTER_CENTER, match self.view { View::Search => "\u{E30C}", View::Liked => "\u{E2A8}", View::Album(_) => "\u{ECAC}", _ => "\u{E340}" }, FontId::new(44.0, if self.view == View::Liked { egui::FontFamily::Name("fill".into()) } else { egui::FontFamily::Proportional }), th().accent);
                 }
             }
             if hovered {
@@ -2334,8 +2345,11 @@ impl App {
             ui.add_space(16.0);
             ui.vertical(|ui| {
                 ui.add_space(8.0);
-                ui.label(RichText::new(eyebrow).size(11.0).color(th().muted));
+                if album.is_some() {
+                    if ui.add(egui::Label::new(RichText::new(l!("\u{E138}  Альбомы", "\u{E138}  Albums")).size(11.0).color(th().muted)).sense(Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { acts.push(Act::View(View::Albums)); }
+                } else { ui.label(RichText::new(eyebrow).size(11.0).color(th().muted)); }
                 ui.label(RichText::new(&title).size(34.0).family(bold()).color(th().text));
+                if let Some(a) = &album { ui.label(RichText::new(if a.artist.is_empty() { l!("Разные исполнители", "Various artists") } else { wavy_core::i18n::tr(&a.artist) }).size(15.0).color(th().text)); }
                 if self.view == View::Search { ui.label(RichText::new(l!("Ищи треки и добавляй в библиотеку или в плейлист", "Search for tracks and add them to the library or a playlist")).color(th().muted)); }
                 else { ui.label(RichText::new(lf!("{} трек(ов) · {}", "{} track(s) · {}", ids.len(), fmt_time(total))).color(th().muted)); }
                 ui.add_space(6.0);
@@ -2343,6 +2357,9 @@ impl App {
                     if !ids.is_empty() && self.view != View::Search {
                         if pill(ui, l!("\u{E3D0}  Слушать", "\u{E3D0}  Play"), true).clicked() { acts.push(Act::Play(ids.to_vec(), 0, false)); }
                         if pill(ui, l!("\u{E422}  Вперемешку", "\u{E422}  Shuffle"), false).clicked() { acts.push(Act::Play(ids.to_vec(), 0, true)); }
+                    }
+                    if let Some(a) = &album {
+                        if pill(ui, l!("\u{E6AA}  Сохранить как плейлист", "\u{E6AA}  Save as a playlist"), false).clicked() { acts.push(Act::CreatePlaylist(a.name.clone(), a.ids.clone())); }
                     }
                     if let View::Smart(r) = &self.view {
                         if !ids.is_empty() && pill(ui, l!("\u{E248}  Сохранить копию", "\u{E248}  Save a copy"), false).on_hover_text(l!("Обычный плейлист с этими треками — он уже не будет меняться сам", "A regular playlist with these tracks — it won't change by itself anymore")).clicked() {
@@ -2381,6 +2398,7 @@ impl App {
             View::Anime => return self.anime_grid(ui, acts),
             View::Stats => return self.stats_page(ui, acts),
             View::ForYou => return self.foryou_page(ui, acts),
+            View::Albums => return self.albums_grid(ui, acts),
             View::AnimeTitle(id) => return self.anime_page(ui, &id, acts),
             _ => {}
         }
@@ -2406,6 +2424,7 @@ impl App {
             // sorting (separate for the library and for each playlist)
             let (key, is_pl) = match &self.view { View::Playlist(id) => (id.clone(), true), View::Liked => ("liked".to_string(), true), _ => ("library".to_string(), false) };
             let cur = self.settings().sort.get(&key).cloned().unwrap_or_default();
+            let album = matches!(self.view, View::Album(_)); // an album keeps its own order
             let opts: &[(&str, &str)] = if is_pl {
                 &[("", if key == "liked" { l!("Как лайкал", "Order liked") } else { l!("Как в плейлисте", "Playlist order") }), ("plays", l!("Часто слушаю", "Most played")), ("newest", l!("Сначала новые", "Newest first")), ("title", l!("По названию", "By title")), ("artist", l!("По исполнителю", "By artist")), ("album", l!("По альбому", "By album"))]
             } else {
@@ -2414,14 +2433,16 @@ impl App {
             let label = opts.iter().find(|o| o.0 == cur).map(|o| o.1).unwrap_or(opts[0].1);
             ui.add_space(6.0);
             let text = format!("\u{E444}  {label}");
-            let r = ui.add(pill_btn(&text, false)).on_hover_text(l!("Сортировка", "Sorting"));
-            egui::Popup::menu(&r).show(|ui| {
-                ui.set_min_width(180.0);
-                for (k, name) in opts {
-                    let on = *k == cur.as_str() || (k.is_empty() && !opts.iter().any(|o| o.0 == cur));
-                    if ui.selectable_label(on, *name).clicked() { acts.push(Act::Sort(key.clone(), k.to_string())); ui.close(); }
-                }
-            });
+            if !album {
+                let r = ui.add(pill_btn(&text, false)).on_hover_text(l!("Сортировка", "Sorting"));
+                egui::Popup::menu(&r).show(|ui| {
+                    ui.set_min_width(180.0);
+                    for (k, name) in opts {
+                        let on = *k == cur.as_str() || (k.is_empty() && !opts.iter().any(|o| o.0 == cur));
+                        if ui.selectable_label(on, *name).clicked() { acts.push(Act::Sort(key.clone(), k.to_string())); ui.close(); }
+                    }
+                });
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 // narrow window (lyrics/queue open) — icons only
                 let narrow = ui.available_width() < 330.0;
@@ -3142,6 +3163,7 @@ impl App {
         add("\u{E594}", wavy_core::i18n::tr("Мини-плеер"), "", "mini поверх", Cmd::Act(Act::ToggleMini));
         add("\u{E466}", wavy_core::i18n::tr("Оверлей поверх игры"), "Ctrl+Shift+O", "overlay obs", Cmd::Act(Act::ToggleOverlay));
         add("\u{E340}", l!("Библиотека", "Library"), "", "library треки", Cmd::Act(Act::View(View::Library)));
+        add("\u{ECAC}", l!("Альбомы", "Albums"), "", "albums альбомы", Cmd::Act(Act::View(View::Albums)));
         add("\u{E2A8}", l!("Любимое", "Liked"), "", "liked лайки", Cmd::Act(Act::View(View::Liked)));
         add("\u{E150}", l!("Итоги", "Recap"), "", "stats статистика топ", Cmd::Act(Act::View(View::Stats)));
         add("\u{E6A2}", l!("Для тебя", "For you"), "", "for you рекомендации recommendations новинки чарты charts", Cmd::Act(Act::View(View::ForYou)));
@@ -3156,6 +3178,7 @@ impl App {
         if !words.is_empty() {
             let s = self.store.lock().unwrap();
             for p in &s.lib.playlists { if fits(&p.name, l!("плейлист", "playlist")) { items.push(("\u{E6AA}", p.name.clone(), lf!("плейлист · {}", "playlist · {}", p.track_ids.len()), Cmd::Act(Act::View(View::Playlist(p.id.clone()))))); } }
+            for a in s.albums() { if fits(&a.name, &a.artist) { items.push(("\u{ECAC}", a.name.clone(), lf!("альбом · {}", "album · {}", a.ids.len()), Cmd::Act(Act::View(View::Album(a.key.clone()))))); } }
             for a in &s.lib.anime { if fits(a.display(), &a.name) { items.push(("\u{E754}", a.display().to_string(), l!("аниме", "anime").into(), Cmd::Act(Act::View(View::AnimeTitle(a.id.clone()))))); } }
             if ql.chars().count() >= 2 {
                 let mut n = 0;

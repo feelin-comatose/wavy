@@ -22,6 +22,20 @@ pub struct Playlist {
     pub folder: Option<String>,
 }
 
+/// An album built from the library's tracks (see `Store::albums`).
+#[derive(Clone, Debug)]
+pub struct Album {
+    /// lowercase album name — the album's id
+    pub key: String,
+    pub name: String,
+    /// empty when the tracks are by several artists
+    pub artist: String,
+    pub cover: Option<String>,
+    /// the newest track's time — albums added recently come first
+    pub added_at: u64,
+    pub ids: Vec<String>,
+}
+
 impl Playlist {
     pub fn is_remote(&self) -> bool {
         self.source.as_deref().is_some_and(|s| s.starts_with("http"))
@@ -507,6 +521,34 @@ impl Store {
         ids
     }
 
+    /// Albums made from the library's music: tracks grouped by album name (case-insensitive), at least 2 tracks each.
+    /// Tracks inside an album go in file order (local files usually start with the track number), then by when they were added.
+    pub fn albums(&self) -> Vec<Album> {
+        let mut groups: HashMap<String, Vec<&Track>> = HashMap::new();
+        for t in self.lib.tracks.values().filter(|t| t.anime.is_none() && t.kind != "radio") {
+            let name = t.album.trim();
+            if name.is_empty() { continue; }
+            groups.entry(name.to_lowercase()).or_default().push(t);
+        }
+        let mut out: Vec<Album> = groups.into_iter().filter(|(_, v)| v.len() >= 2).map(|(key, mut v)| {
+            v.sort_by(|a, b| a.path.is_none().cmp(&b.path.is_none())
+                .then_with(|| a.path.as_deref().unwrap_or("").to_lowercase().cmp(&b.path.as_deref().unwrap_or("").to_lowercase()))
+                .then(a.added_at.cmp(&b.added_at)).then(a.title.cmp(&b.title)));
+            // the most common spelling of the name and the artist; several artists — a compilation (empty artist)
+            let common = |f: &dyn Fn(&Track) -> &str| {
+                let mut n: Vec<(&str, usize)> = vec![];
+                for t in &v { let s = f(t).trim(); if s.is_empty() { continue; } match n.iter_mut().find(|x| x.0 == s) { Some(x) => x.1 += 1, None => n.push((s, 1)) } }
+                n.sort_by(|a, b| b.1.cmp(&a.1));
+                (n.first().map(|x| x.0.to_string()).unwrap_or_default(), n.len())
+            };
+            let (name, _) = common(&|t| &t.album);
+            let (artist, artists) = common(&|t| &t.artist);
+            Album { key, name, artist: if artists > 1 { String::new() } else { artist }, cover: v.iter().find_map(|t| t.cover.clone()), added_at: v.iter().map(|t| t.added_at).max().unwrap_or(0), ids: v.iter().map(|t| t.id.clone()).collect() }
+        }).collect();
+        out.sort_by(|a, b| b.added_at.cmp(&a.added_at).then_with(|| a.key.cmp(&b.key)));
+        out
+    }
+
     pub fn library_ids(&self) -> Vec<String> {
         let mut v: Vec<&Track> = self.lib.tracks.values().filter(|t| t.anime.is_none()).collect();
         v.sort_by(|a, b| b.added_at.cmp(&a.added_at).then(a.title.cmp(&b.title)));
@@ -653,6 +695,29 @@ mod sort_tests {
         s.lib.plays.insert("c".into(), 5);
         s.lib.plays.insert("a".into(), 2);
         assert_eq!(j(s.sorted(ids, "plays", true)), "cab");
+    }
+
+    #[test]
+    fn albums() {
+        let mut s = Store { file: std::env::temp_dir().join(format!("wavy-alb-{}.json", std::process::id())), lib: Library::default() };
+        let mut add = |id: &str, album: &str, artist: &str, path: Option<&str>, at: u64| {
+            let mut t = tr(id, id, artist, album);
+            t.path = path.map(String::from);
+            t.added_at = at;
+            s.lib.tracks.insert(id.into(), t);
+        };
+        add("b", "Meteora", "Linkin Park", Some("/m/02 Don't Stay.mp3"), 5);
+        add("a", "meteora", "Linkin Park", Some("/m/01 Foreword.mp3"), 5);
+        add("y", "Meteora", "Linkin Park", None, 1);
+        add("s", "Single", "X", None, 9); // one track — not an album
+        add("n", "", "X", None, 9); // no album
+        add("c1", "Hits", "A", None, 2);
+        add("c2", "Hits", "B", None, 3);
+        let al = s.albums();
+        assert_eq!(al.len(), 2);
+        assert_eq!((al[0].key.as_str(), al[0].name.as_str(), al[0].artist.as_str()), ("meteora", "Meteora", "Linkin Park"));
+        assert_eq!(al[0].ids.join(","), "a,b,y");
+        assert_eq!((al[1].key.as_str(), al[1].artist.as_str()), ("hits", "")); // several artists
     }
 
     #[test]
