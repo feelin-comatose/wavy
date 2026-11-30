@@ -19,7 +19,7 @@ cargo run --release -p wavy-core --example stream_check -- <url>       # manual 
 python3 scripts/mem-check.py                  # Linux: run the built app through idle/scroll/music/video and report its private memory (fails over 100 MB while playing music)
 ```
 
-Linux build needs `libasound2-dev`, `libxkbcommon-x11-0`. The release profile is size-optimized (`opt-level = "s"`, LTO, strip, `panic = "abort"`), so release builds take a few minutes. `.cargo/config.toml` statically links the MSVC C runtime.
+Linux build needs `libasound2-dev`, `libxkbcommon-x11-0`. The Windows compile check needs `rustup target add x86_64-pc-windows-gnu` and `g++-mingw-w64-x86-64` (openh264-sys2 builds C++). `mem-check.py` needs `xvfb`, `xdotool` and `ffmpeg` with libx264; `pulseaudio` is optional. The release profile is size-optimized (`opt-level = "s"`, LTO, strip, `panic = "abort"`), so release builds take a few minutes. `.cargo/config.toml` statically links the MSVC C runtime.
 
 Android (from `android/`):
 
@@ -57,6 +57,7 @@ Every push to `main` runs `.github/workflows/release.yml`. It runs `wavy-core` t
   - `addons.rs`: addons are separate processes started from `data_dir/addons/<id>/addon.json`; they get `WAVY_API`/`WAVY_TOKEN` and die with Wavy (job object / `PR_SET_PDEATHSIG`). The API is documented in `docs/addons.md`; keep it backward compatible (addons are written by other people), and add new commands to `API_COMMANDS` and to `api_tick` in `main.rs`.
 - **`native`** is the executable:
   - `main.rs` is very large and holds the whole egui app.
+  - A large page can live in its own module that does `use super::*` and adds an `impl App` block. Child modules see `main.rs`'s private items. Example: `foryou.rs`.
   - Also: `theme.rs` (color themes, `th()`), `player.rs`/`fx.rs` (rodio audio and effects; `fx` also feeds `viz.rs`, the spectrum visualizer), `video.rs` (OpenH264, falls back to the downloaded ffmpeg), `tray.rs`, `hotkeys.rs`, `instance.rs`, `update.rs`, `export.rs`, `recap.rs`.
 - **UI/event pattern in `main.rs`** (immediate-mode egui):
   - UI code pushes `Act` values into `acts`.
@@ -70,6 +71,14 @@ Every push to `main` runs `.github/workflows/release.yml`. It runs `wavy-core` t
   - New `Settings` fields need a default in `impl Default` (`#[serde(default)]`), so old `library.json` files still load.
 - **Playback** (`load_current` → `fetch_audio` in `main.rs`): radio connects separately (`Bg::RadioReady`), server (`subsonic`) tracks stream straight into the cache. YouTube is a cascade: complete cache file → rustypipe direct URL → yt-dlp streaming into the cache → full download. Playback starts once ~200 KB are available. If a video is gone or 18+, `spotify::find_replacements` substitutes another video under the same track id, so playlists and likes survive. Browser cookies are optional.
 - **rustypipe** runs on a single-worker shared tokio runtime (`youtube::rt()`). The YouTube Music account uses a separate rustypipe client with cookies (`YouTube.acc`), so the account never touches playback requests.
+- **Other top-level folders:**
+  - `overlay/`: the OBS overlay's HTML/CSS/JS, compiled into `core/src/overlay.rs` with `include_str!`.
+  - `addons/`: example addons (Python). `esp32-display` also holds an Arduino sketch built with `arduino-cli`, which `.claude/settings.json` allows.
+- **Running the app headless** (to see a change or take screenshots): follow `scripts/mem-check.py`.
+  - Point `HOME`/`XDG_*` at a temp dir with your own `library.json`.
+  - Start it under Xvfb.
+  - Drive it with `xdotool` or the addon API (token in `<data_dir>/addons/api-token`).
+- **In cloud containers**, YouTube refuses playback from datacenter IPs ("Sign in to confirm you're not a bot"), so YouTube tracks stay on "loading…". rustypipe metadata calls (search, radio, playlists) still work.
 - **Single instance:** the app binds `127.0.0.1:37391`. A second launch asks the first to show its window. A launch with `--restarted` (after an update) tells the old process to quit.
 
 ## Translations
