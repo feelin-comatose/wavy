@@ -263,6 +263,28 @@ impl YouTube {
         Ok(v.into_iter().filter(|p| seen.insert(p.id.clone())).take(20).map(playlist_card).collect())
     }
 
+    /// Album search for the search page: YouTube Music albums and EPs (singles are just a track);
+    /// if YouTube Music finds none (its search is sometimes empty without an account), YouTube playlists
+    /// through yt-dlp — that's where full albums are uploaded.
+    pub fn search_albums(&self, query: &str, limit: usize) -> Result<Vec<Card>, String> {
+        let ytm = self.rustypipe().and_then(|rp| rt().block_on(rp.query().music_search_albums(query)).map_err(|e| format!("YouTube Music: {e}")));
+        let albums: Vec<Card> = ytm.as_ref().map(|r| r.items.items.iter().filter(|a| a.album_type != rustypipe::model::AlbumType::Single).take(limit).map(|a| {
+            let artists = if a.by_va { l!("Разные исполнители", "Various artists").to_string() } else { a.artists.iter().map(|x| x.name.as_str()).collect::<Vec<_>>().join(", ") };
+            let subtitle = match a.year { Some(y) if !artists.is_empty() => format!("{artists} · {y}"), Some(y) => y.to_string(), None => artists };
+            Card { kind: CardKind::Album, cover: best(&a.cover), id: a.id.clone(), title: a.name.clone(), subtitle }
+        }).collect()).unwrap_or_default();
+        if !albums.is_empty() { return Ok(albums); }
+        let url = url::Url::parse_with_params("https://www.youtube.com/results?sp=EgIQAw%3D%3D", [("search_query", query)]).map_err(|e| e.to_string())?; // sp: playlists only
+        let end = limit.to_string();
+        let json: serde_json::Value = serde_json::from_str(&self.run(&["--flat-playlist", "-J", "--no-warnings", "--playlist-end", &end, url.as_str()])?).map_err(|e| e.to_string())?;
+        Ok(json["entries"].as_array().map(|a| a.iter().filter_map(|e| {
+            let id = e["id"].as_str()?.to_string();
+            let cover = e["thumbnails"].as_array().and_then(|t| t.last()).and_then(|t| t["url"].as_str()).map(small_cover);
+            let sub = e["channel"].as_str().or(e["uploader"].as_str()).unwrap_or("YouTube").to_string();
+            Some(Card { kind: CardKind::Playlist, id, title: e["title"].as_str().unwrap_or_default().to_string(), subtitle: sub, cover })
+        }).collect()).unwrap_or_default())
+    }
+
     /// Tracks of a card's album or playlist: (name, link for a synced playlist, tracks).
     pub fn card_tracks(&self, card: &Card) -> Result<(String, String, Vec<Track>), String> {
         let rp = self.rustypipe()?;
@@ -283,12 +305,18 @@ impl YouTube {
             }
             CardKind::Playlist => {
                 let q = rp.query();
-                let (name, items) = rt().block_on(async {
+                let r = rt().block_on(async {
                     let mut p = q.music_playlist(&card.id).await?;
                     p.tracks.extend_limit(&q, 200).await?;
                     Ok::<_, rustypipe::error::Error>((p.name, p.tracks.items))
-                }).map_err(|e| format!("YouTube Music: {e}"))?;
-                Ok((name, link(&card.id), items.into_iter().take(200).map(ytm_track).collect()))
+                }).map_err(|e| format!("YouTube Music: {e}"));
+                if let Ok((name, items)) = &r { if !items.is_empty() { return Ok((name.clone(), link(&card.id), items.iter().take(200).cloned().map(ytm_track).collect())); } }
+                // a regular YouTube playlist (from the search page) that YouTube Music doesn't open — through yt-dlp
+                let url = format!("https://www.youtube.com/playlist?list={}", card.id);
+                match self.import_url(&url, &|_| {}) {
+                    Ok(i) => Ok((i.name.unwrap_or_else(|| card.title.clone()), url, i.tracks.into_iter().take(200).collect())),
+                    Err(e) => Err(r.err().unwrap_or(e)),
+                }
             }
         }
     }

@@ -18,6 +18,7 @@ fn main() {
             show(&format!("  tracks of {}", c.title), yt.card_tracks(&c).map(|(_, _, v)| v.into_iter().map(|t| (t.artist, t.title)).collect()));
         }
     };
+    cards("album search", yt.search_albums("meteora linkin park", 12));
     cards("new releases", yt.new_releases(ru));
     cards("charts", yt.charts(ru));
     cards("mood: relax", yt.mood_playlists("relax", ru));

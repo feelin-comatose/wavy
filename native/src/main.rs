@@ -70,6 +70,8 @@ enum Bg {
     Status(String),
     OpenPlaylist(String),
     Search(Result<Vec<Track>, String>),
+    /// albums found on YouTube Music for a search (the query, cards)
+    SearchAlbums(String, Result<Vec<wavy_core::recs::Card>, String>),
     Ready { token: u64, path: PathBuf },
     /// the track's video is gone from YouTube or became 18+ — found the same track in another video (bool: 18+)
     Replaced(Track, bool),
@@ -227,6 +229,8 @@ struct App {
     search_q: String,
     searching: bool,
     results: Vec<Track>,
+    /// albums found by the last search (YouTube Music)
+    album_results: Vec<wavy_core::recs::Card>,
     selected: HashSet<String>,
     last_clicked: Option<String>,
 
@@ -440,7 +444,7 @@ impl App {
             discord, discord_status: Default::default(), overlay, audio,
             thumbs: thumbs::Thumbs::new(&ctx),
             tx, rx, covers: dir.join("covers"), cache,
-            view: View::Library, filter: String::new(), search_q: String::new(), searching: false, results: vec![],
+            view: View::Library, filter: String::new(), search_q: String::new(), searching: false, results: vec![], album_results: vec![],
             selected: HashSet::new(), last_clicked: None,
             queue: vec![], qi: 0, current: None, token: 0, loading: false, errors_in_row: 0, pending_next: false, seek_drag: None,
             last_pushed: (None, false), pushed_clock: (0.0, false, Instant::now()), shown_at: Instant::now(),
@@ -907,6 +911,10 @@ impl App {
             Act::Search(q) => {
                 self.searching = true;
                 let (yt, tx, c) = (self.yt.clone(), self.tx.clone(), ctx.clone());
+                self.album_results.clear();
+                self.search_q = q.clone(); // the palette searches too: the box shows what was searched
+                let (yt2, tx2, c2, q2) = (self.yt.clone(), self.tx.clone(), ctx.clone(), q.clone());
+                std::thread::spawn(move || { let r = yt2.search_albums(&q2, 12); let _ = tx2.send(Bg::SearchAlbums(q2, r)); c2.request_repaint(); });
                 std::thread::spawn(move || { let _ = tx.send(Bg::Search(yt.search(&q, 25))); c.request_repaint(); });
             }
             Act::AddTracks(t) => { self.store.lock().unwrap().add_tracks(t); self.toast(l!("Добавлено в библиотеку", "Added to library"), false); }
@@ -1729,6 +1737,8 @@ impl App {
                     self.searching = false;
                     match r { Ok(v) => self.results = v, Err(e) => self.toast(e, true) }
                 }
+                // albums are extra: a failed album search stays quiet (tracks still show), a stale one is dropped
+                Bg::SearchAlbums(q, r) => if q == self.search_q.trim() { self.album_results = r.unwrap_or_default(); },
                 Bg::CookiesFailed(e) => self.toast(lf!("Куки браузера не сработали: {}", "Browser cookies didn't work: {}", cookie_hint(&e)), true),
                 Bg::Replaced(t, age) => {
                     // remember the new video in the library (same id — playlists untouched)
@@ -2735,7 +2745,7 @@ impl App {
     }
 
     fn search_results(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
-        if self.results.is_empty() {
+        if self.results.is_empty() && self.album_results.is_empty() {
             ui.add_space(50.0);
             ui.vertical_centered(|ui| {
                 ui.label(RichText::new(if self.searching { l!("Ищу…", "Searching…") } else { l!("Найди что-нибудь", "Find something") }).size(22.0).family(bold()).color(th().text));
@@ -2747,7 +2757,15 @@ impl App {
         let ids: Vec<String> = results.iter().map(|t| t.id.clone()).collect();
         let pls: Vec<(String, String)> = self.store.lock().unwrap().lib.playlists.iter().map(|p| (p.id.clone(), p.name.clone())).collect();
         let cur = self.current.as_ref().map(|t| t.id.clone());
+        let albums = self.album_results.clone();
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            if !albums.is_empty() {
+                ui.label(RichText::new(l!("Альбомы", "Albums")).size(19.0).family(bold()).color(th().text));
+                ui.add_space(8.0);
+                self.album_results_row(ui, &albums, acts);
+                ui.add_space(14.0);
+                if !results.is_empty() { ui.label(RichText::new(l!("Треки", "Tracks")).size(19.0).family(bold()).color(th().text)); ui.add_space(6.0); }
+            }
             for (i, t) in results.iter().enumerate() {
                 let in_lib = self.store.lock().unwrap().lib.tracks.contains_key(&t.id);
                 let r = ui.horizontal(|ui| {

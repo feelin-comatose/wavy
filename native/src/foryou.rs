@@ -134,6 +134,16 @@ impl App {
         }
     }
 
+    /// Search page: a row of found albums (a click plays the whole album, like a card here).
+    pub(crate) fn album_results_row(&mut self, ui: &mut egui::Ui, cards: &[Card], acts: &mut Vec<Act>) {
+        egui::ScrollArea::horizontal().id_salt("search-albums").auto_shrink([false, true]).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 16.0;
+                for c in cards { self.rec_card(ui, c, None, &[], None, false, &[], acts); }
+            });
+        });
+    }
+
     pub(crate) fn foryou_page(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
