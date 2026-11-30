@@ -73,6 +73,16 @@ def line_from(st):
     return "\t".join(map(str, fields)) + "\n"
 
 
+def queue_from(st):
+    """The next tracks (up to 20): "Q", then index, title and artist for each. Sketches without
+    an "Up next" screen ignore this line; older ones with it show the first three."""
+    fields = ["Q"]
+    if st.get("track"):
+        for q in (st.get("queue") or [])[1:21]:
+            fields += [q.get("index", 0), clean(q.get("title"), 40) or "?", clean(q.get("artist"), 30)]
+    return "\t".join(map(str, fields)) + "\n"
+
+
 def send_all(line):
     with clients_lock:
         for c in list(clients):
@@ -95,16 +105,39 @@ def follow_events():
             time.sleep(3)
 
 
+muted_from = None   # volume before "mute", restored by the next "mute"
+
+
+def change_volume(percent):
+    try:
+        vol = api_get("/state").get("volume") or 0
+    except OSError:
+        return
+    vol = min(1.0, max(0.0, vol + percent / 100))
+    api_cmd({"cmd": "volume", "value": round(vol, 2)})
+
+
 def command(cmd):
-    if cmd in ("toggle", "next", "prev", "like"):
+    global muted_from
+    if cmd in ("toggle", "play", "next", "prev", "like"):
         api_cmd({"cmd": cmd})
     elif cmd in ("vol+", "vol-"):
+        change_volume(5 if cmd == "vol+" else -5)
+    elif cmd.startswith("vol ") and cmd[4:].lstrip("-").isdigit():   # from the volume knob: change by N %
+        change_volume(int(cmd[4:]))
+    elif cmd == "mute":
         try:
             vol = api_get("/state").get("volume") or 0
         except OSError:
             return
-        vol = min(1.0, max(0.0, vol + (0.05 if cmd == "vol+" else -0.05)))
-        api_cmd({"cmd": "volume", "value": round(vol, 2)})
+        if vol > 0:
+            muted_from = vol
+            api_cmd({"cmd": "volume", "value": 0})
+        else:
+            api_cmd({"cmd": "volume", "value": muted_from or 0.5})
+            muted_from = None
+    elif cmd.startswith("jump ") and cmd[5:].isdigit():
+        api_cmd({"cmd": "jump", "value": int(cmd[5:])})
     else:
         return
     # /state refreshes about three times a second; a like or volume change has no event of its own.
@@ -184,7 +217,8 @@ while True:
     dirty.wait(5)
     dirty.clear()
     try:
-        current = line_from(api_get("/state"))
+        st = api_get("/state")
+        current = line_from(st) + queue_from(st)
     except OSError:
         time.sleep(1)
         continue
