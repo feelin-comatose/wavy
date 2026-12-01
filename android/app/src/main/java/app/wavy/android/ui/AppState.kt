@@ -34,6 +34,8 @@ object AppState {
     val searchMusic = MutableStateFlow(true)
     val searchResults = MutableStateFlow<List<Track>>(emptyList())
     val searching = MutableStateFlow(false)
+    /** albums found by the last search */
+    val searchAlbums = MutableStateFlow<List<YouTube.AlbumHit>>(emptyList())
 
     sealed interface Upd { data object Idle : Upd; data object Checking : Upd; data object UpToDate : Upd
         data class Available(val rel: Updater.Release) : Upd; data class Downloading(val pct: Int) : Upd
@@ -324,12 +326,23 @@ object AppState {
         val q = searchQuery.value.trim()
         if (q.isEmpty()) return
         if (q.startsWith("http")) { importUrl(q); return }
+        // albums are extra: a failed album search stays quiet (tracks still show)
+        searchAlbums.value = emptyList()
+        scope.launch { searchAlbums.value = runCatching { withContext(Dispatchers.IO) { YouTube.searchAlbums(q) } }.getOrDefault(emptyList()) }
         scope.launch {
             searching.value = true
             try { searchResults.value = withContext(Dispatchers.IO) { YouTube.search(q, searchMusic.value) } }
             catch (e: Throwable) { say(L("Поиск не удался: ${e.message}", "Search failed: ${e.message}")) }
             finally { searching.value = false }
         }
+    }
+
+    /** Play a found album whole, in order (its tracks aren't added to the library). */
+    fun playAlbum(hit: YouTube.AlbumHit) = bg(L("Открываю «${hit.name}»…", "Opening “${hit.name}”…")) {
+        val tracks = withContext(Dispatchers.IO) { YouTube.importUrl(hit.url) }.tracks
+        if (tracks.isEmpty()) return@bg say(L("Там пусто", "It's empty"))
+        Store.remember(tracks)
+        PlayerConn.play(tracks.map { it.id })
     }
 
     fun importExport(text: String) = bg(L("Импорт плейлистов…", "Importing playlists…")) {

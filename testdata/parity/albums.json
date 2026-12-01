@@ -1,0 +1,40 @@
+{
+  "about": "Albums from the library (Rust: Store::albums, Kotlin: Store.albums). tracks → albums in order: key, name, artist (empty = several artists), track ids in album order.",
+  "cases": [
+    {
+      "what": "grouped by name ignoring case; files in path order, then the rest by when they were added; one-track albums and tracks without an album left out",
+      "tracks": [
+        { "id": "b", "type": "local", "path": "/m/02 Don't Stay.mp3", "title": "Don't Stay", "artist": "Linkin Park", "album": "Meteora", "addedAt": 5 },
+        { "id": "a", "type": "local", "path": "/M/01 Foreword.mp3", "title": "Foreword", "artist": "Linkin Park", "album": "meteora", "addedAt": 5 },
+        { "id": "y2", "type": "youtube", "title": "Numb", "artist": "Linkin Park", "album": "Meteora", "addedAt": 3 },
+        { "id": "y1", "type": "youtube", "title": "Faint", "artist": "Linkin Park", "album": "Meteora ", "addedAt": 1 },
+        { "id": "s", "type": "youtube", "title": "Lonely", "artist": "X", "album": "Single", "addedAt": 9 },
+        { "id": "n", "type": "youtube", "title": "No album", "artist": "X", "album": "", "addedAt": 9 },
+        { "id": "c1", "type": "youtube", "title": "Song A", "artist": "A", "album": "Hits", "addedAt": 2 },
+        { "id": "c2", "type": "youtube", "title": "Song B", "artist": "B", "album": "Hits", "addedAt": 3 }
+      ],
+      "albums": [
+        { "key": "meteora", "name": "Meteora", "artist": "Linkin Park", "ids": ["a", "b", "y1", "y2"] },
+        { "key": "hits", "name": "Hits", "artist": "", "ids": ["c1", "c2"] }
+      ]
+    },
+    {
+      "what": "radio stations aren't albums; newer albums first, a tie by name",
+      "tracks": [
+        { "id": "r1", "type": "radio", "url": "http://a", "title": "Radio 1", "album": "Radio", "addedAt": 50 },
+        { "id": "r2", "type": "radio", "url": "http://b", "title": "Radio 2", "album": "Radio", "addedAt": 50 },
+        { "id": "z1", "type": "youtube", "title": "Z1", "artist": "Q", "album": "Zeta", "addedAt": 7 },
+        { "id": "z2", "type": "youtube", "title": "Z2", "artist": "Q", "album": "Zeta", "addedAt": 7 },
+        { "id": "a1", "type": "youtube", "title": "A1", "artist": "Q", "album": "Alpha", "addedAt": 7 },
+        { "id": "a2", "type": "youtube", "title": "A2", "artist": "Q", "album": "Alpha", "addedAt": 6 },
+        { "id": "o1", "type": "youtube", "title": "O1", "artist": "W", "album": "Old", "addedAt": 1 },
+        { "id": "o2", "type": "youtube", "title": "O2", "artist": "W", "album": "Old", "addedAt": 2 }
+      ],
+      "albums": [
+        { "key": "alpha", "name": "Alpha", "artist": "Q", "ids": ["a2", "a1"] },
+        { "key": "zeta", "name": "Zeta", "artist": "Q", "ids": ["z1", "z2"] },
+        { "key": "old", "name": "Old", "artist": "W", "ids": ["o1", "o2"] }
+      ]
+    }
+  ]
+}

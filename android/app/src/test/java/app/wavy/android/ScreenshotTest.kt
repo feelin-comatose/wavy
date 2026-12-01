@@ -139,4 +139,16 @@ class ScreenshotTest {
         AppState.lyrics.value = AppState.LyricsState("yt_vid00000002", app.wavy.android.data.Lyrics.Text(l))
         shot("12-lyrics") { LyricsView("yt_vid00000002", 10_000) }
     }
+
+    @Test fun albums() = shot("13-albums") { PlaylistsScreen(app.wavy.android.ui.ALBUMS, {}, {}, {}) }
+    @Test fun album() = shot("14-album") { PlaylistsScreen(app.wavy.android.ui.ALBUM + "synth nights", {}, {}, {}) }
+    @Test fun searchAlbums() {
+        AppState.searchAlbums.value = listOf(
+            app.wavy.android.yt.YouTube.AlbumHit("Random Access Memories", "Daft Punk", null, "https://music.youtube.com/playlist?list=OLAK1", true),
+            app.wavy.android.yt.YouTube.AlbumHit("Discovery", "Daft Punk", null, "https://music.youtube.com/playlist?list=OLAK2", true),
+            app.wavy.android.yt.YouTube.AlbumHit("Homework", "Daft Punk", null, "https://music.youtube.com/playlist?list=OLAK3", true),
+        )
+        shot("15-search-albums") { SearchScreen {} }
+        AppState.searchAlbums.value = emptyList()
+    }
 }

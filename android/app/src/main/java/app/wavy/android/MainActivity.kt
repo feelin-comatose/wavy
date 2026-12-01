@@ -180,7 +180,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(msg) { msg?.let { snack.showSnackbar(it); AppState.message.value = null } }
         LaunchedEffect(shared) { shared?.let { importFor = it to null; sharedUrl.value = null } }
         LaunchedEffect(upd) { if (upd is AppState.Upd.Available) AppState.say(L("Вышла новая версия Wavy — Настройки → Обновления", "A new version of Wavy is out — Settings → Updates")) }
-        BackHandler(full || openPlaylist != null || openAnime != null) { if (full) full = false else if (openAnime != null) openAnime = null else openPlaylist = null }
+        BackHandler(full || openPlaylist != null || openAnime != null) { if (full) full = false else if (openAnime != null) openAnime = null else openPlaylist = if (openPlaylist?.startsWith(app.wavy.android.ui.ALBUM) == true) app.wavy.android.ui.ALBUMS else null }
 
         val bgPic by Store.lib.collectAsState()
         val bgSet = bgPic.settings

@@ -5,6 +5,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
@@ -27,6 +32,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Delete
@@ -208,20 +214,29 @@ fun PlaylistsScreen(openId: String?, onOpen: (String?) -> Unit, onImport: (Strin
     // "Liked" and smart playlists aren't real playlists; they're built on the fly
     val special: Pair<String, List<String>>? = when {
         openId == LIKED -> L("Любимое", "Liked") to lib.liked.filter { lib.tracks.containsKey(it) }
+        openId?.startsWith(ALBUM) == true -> {
+            val a = remember(lib) { Store.albums(lib) }.firstOrNull { it.key == openId.removePrefix(ALBUM) }
+            (a?.name ?: "") to (a?.ids ?: emptyList())
+        }
         openId?.startsWith(SMART) == true -> {
             val rule = openId.removePrefix(SMART)
             (Store.smartRules().firstOrNull { it.first == rule }?.second ?: "") to remember(lib, rule) { Store.smart(rule, lib) }
         }
         else -> null
     }
-    if (special != null) {
+    if (openId == ALBUMS) {
+        AlbumsGrid(remember(lib) { Store.albums(lib) }, back = { onOpen(null) }, onOpen = { onOpen(ALBUM + it) })
+    } else if (special != null) {
         val (title, ids) = special
+        val album = openId?.startsWith(ALBUM) == true
+        val by = if (album) remember(lib, openId) { Store.albums(lib).firstOrNull { it.key == openId!!.removePrefix(ALBUM) }?.artist }?.let { it.ifEmpty { L("Разные исполнители", "Various artists") } + " · " } ?: "" else ""
         TrackList(ids, header = {
-            Header(title, L("${ids.size} трек(ов) · ${fmtTime(ids.sumOf { lib.tracks[it]?.duration ?: 0.0 })}", "${ids.size} track(s) · ${fmtTime(ids.sumOf { lib.tracks[it]?.duration ?: 0.0 })}"), back = { onOpen(null) })
-            if (ids.isNotEmpty()) Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Header(title, by + L("${ids.size} трек(ов) · ${fmtTime(ids.sumOf { lib.tracks[it]?.duration ?: 0.0 })}", "${ids.size} track(s) · ${fmtTime(ids.sumOf { lib.tracks[it]?.duration ?: 0.0 })}"), back = { onOpen(if (album) ALBUMS else null) })
+            if (ids.isNotEmpty()) Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(L("Слушать", "Play"), Icons.Rounded.PlayArrow, primary = true) { PlayerConn.play(ids) }
                 Pill(L("Вперемешку", "Shuffle"), Icons.Rounded.Shuffle) { PlayerConn.play(ids, shuffle = true) }
-                if (openId != LIKED) Pill(L("Сохранить копию", "Save a copy"), Icons.Rounded.Add) { onOpen(Store.createPlaylist(title, ids).id) }
+                if (album) Pill(L("В плейлист", "As a playlist"), Icons.Rounded.Add) { onOpen(Store.createPlaylist(title, ids).id) }
+                else if (openId != LIKED) Pill(L("Сохранить копию", "Save a copy"), Icons.Rounded.Add) { onOpen(Store.createPlaylist(title, ids).id) }
             }
             if (ids.isEmpty()) Empty(title, if (openId == LIKED) L("Ставь сердечко в плеере или в меню ⋮ трека", "Tap the heart in the player or in a track’s ⋮ menu")
                 else Store.smartRules().firstOrNull { it.first == openId?.removePrefix(SMART) }?.third ?: "")
@@ -240,6 +255,8 @@ fun PlaylistsScreen(openId: String?, onOpen: (String?) -> Unit, onImport: (Strin
             }
             item {
                 SpecialRow(L("Любимое", "Liked"), L("${lib.liked.size} трек(ов)", "${lib.liked.size} track(s)"), Icons.Rounded.Favorite) { onOpen(LIKED) }
+                val nAlbums = remember(lib) { Store.albums(lib).size }
+                SpecialRow(L("Альбомы", "Albums"), L("$nAlbums альбом(ов) из библиотеки", "$nAlbums album(s) from the library"), Icons.Rounded.Album) { onOpen(ALBUMS) }
                 for ((rule, name, hint) in Store.smartRules()) SpecialRow(name, hint, Icons.Rounded.AutoAwesome) { onOpen(SMART + rule) }
                 Spacer(Modifier.height(8.dp))
             }
@@ -307,7 +324,21 @@ fun SearchScreen(onAddToPlaylist: (List<String>) -> Unit) {
                 FilterChip(music, { AppState.searchMusic.value = true; if (q.isNotBlank()) AppState.search() }, { Text(L("Треки", "Tracks")) })
                 FilterChip(!music, { AppState.searchMusic.value = false; if (q.isNotBlank()) AppState.search() }, { Text(L("Видео", "Videos")) })
             }
-            if (results.isEmpty() && !searching) Empty(L("Найди что-нибудь", "Find something"), L("Например: «lofi hip hop», «Daft Punk», или вставь ссылку на плейлист", "For example: “lofi hip hop”, “Daft Punk”, or paste a playlist link"))
+            val albums by AppState.searchAlbums.collectAsState()
+            if (albums.isNotEmpty()) {
+                Text(L("Альбомы", "Albums"), fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp))
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(albums, key = { it.url }) { a ->
+                        val kind = if (a.official) L("Альбом", "Album") else L("Плейлист", "Playlist")
+                        AlbumCard(a.name, listOf(kind, a.sub).filter { it.isNotEmpty() }.joinToString(" · "), a.cover, onClick = { AppState.playAlbum(a) }) { close ->
+                            DropdownMenuItem({ Text(L("Слушать", "Play")) }, onClick = { AppState.playAlbum(a); close() })
+                            DropdownMenuItem({ Text(L("Сохранить как плейлист", "Save as a playlist")) }, onClick = { AppState.importUrl(a.url); close() })
+                        }
+                    }
+                }
+                if (results.isNotEmpty()) Text(L("Треки", "Tracks"), fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
+            }
+            if (results.isEmpty() && albums.isEmpty() && !searching) Empty(L("Найди что-нибудь", "Find something"), L("Например: «lofi hip hop», «Daft Punk», или вставь ссылку на плейлист", "For example: “lofi hip hop”, “Daft Punk”, or paste a playlist link"))
         }
         itemsIndexed(results, key = { _, t -> t.id }) { i, t ->
             val inLib = lib.tracks.containsKey(t.id)
@@ -386,6 +417,45 @@ fun Section(title: String, content: @Composable () -> Unit) {
 /** Pseudo-playlists in the "Playlists" section. */
 const val LIKED = "@liked"
 const val SMART = "@smart:"
+/** the albums grid, and one album ("@album:" + its key) */
+const val ALBUMS = "@albums"
+const val ALBUM = "@album:"
+
+/** Albums from the library: a grid of covers; a tap opens the album. */
+@Composable
+private fun AlbumsGrid(albums: List<app.wavy.android.data.Album>, back: () -> Unit, onOpen: (String) -> Unit) {
+    LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column {
+                Header(L("Альбомы", "Albums"), L("${albums.size} альбом(ов)", "${albums.size} album(s)"), back = back)
+                if (albums.isEmpty()) Empty(L("Пока пусто", "Nothing here yet"), L("Альбом появится, когда в библиотеке будет хотя бы два трека с одним названием альбома", "An album shows up once the library has at least two tracks with the same album name"))
+            }
+        }
+        gridItems(albums, key = { it.key }) { a ->
+            AlbumCard(a.name, (a.artist.ifEmpty { L("Разные исполнители", "Various artists") }) + L(" · ${a.ids.size} тр.", " · ${a.ids.size} tr."), a.cover, onClick = { onOpen(a.key) }) { close ->
+                DropdownMenuItem({ Text(L("Слушать", "Play")) }, onClick = { PlayerConn.play(a.ids); close() })
+                DropdownMenuItem({ Text(L("Вперемешку", "Shuffle")) }, onClick = { PlayerConn.play(a.ids, shuffle = true); close() })
+                DropdownMenuItem({ Text(L("Сохранить как плейлист", "Save as a playlist")) }, onClick = { Store.createPlaylist(a.name, a.ids); AppState.say(L("Плейлист «${a.name}» создан", "Playlist “${a.name}” created")); close() })
+            }
+        }
+    }
+}
+
+/** A cover with a name under it; tap — onClick, long press — the menu. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun AlbumCard(title: String, sub: String, cover: String?, onClick: () -> Unit, menu: @Composable (close: () -> Unit) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.width(150.dp).combinedClickable(onClick = onClick, onLongClick = { open = true })) {
+        Box {
+            Cover(cover, 150.dp, 12.dp)
+            DropdownMenu(open, onDismissRequest = { open = false }) { menu { open = false } }
+        }
+        Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+        Text(sub, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
 
 @Composable
 private fun SpecialRow(title: String, sub: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {

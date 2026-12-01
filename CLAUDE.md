@@ -102,6 +102,7 @@ A separate Kotlin implementation with no shared code. Several algorithms are del
 | `data/Lyrics.kt` | `lyrics.rs` | lyrics fetch and parsing (desktop also reads a local `.lrc`/tag lyrics first; Android can't reach files next to a content:// song) |
 | `data/Anime.kt` | `anime.rs` | episode name parsing (tests mirror each other) |
 | `data/Store.kt` `smart()` | `store.rs` | smart playlists |
+| `data/Store.kt` `albums()` | `store.rs` `albums()` | albums from the library's tracks |
 | `data/Sync.kt` | `sync.rs` | `wavy-export.json` format |
 
 - **Shared test cases.** `testdata/parity/*.json` holds input → expected output for these algorithms. Both `core/tests/parity.rs` and `ParityLogicTest.kt` read them, so a change on one side that the other lacks fails a test. When you change one of these algorithms, update the JSON and both implementations.

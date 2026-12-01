@@ -128,6 +128,27 @@ object Store {
         return l.tracks.values.filter { it.id !in episodes }.sortedWith(compareByDescending<Track> { it.addedAt }.thenBy { it.title }).map { it.id }
     }
 
+    /**
+     * Albums from the library's music (same as Store::albums on the PC; shared cases in testdata/parity/albums.json):
+     * tracks grouped by album name ignoring case, at least 2 each. Inside an album: files in path order
+     * (file names usually start with the track number), then the rest by when they were added. Newer albums first.
+     */
+    fun albums(l: Library = _lib.value): List<Album> {
+        val episodes = l.anime.flatMapTo(HashSet()) { it.episodes }
+        val groups = l.tracks.values.filter { it.id !in episodes && it.type != "radio" && it.album.isNotBlank() }.groupBy { it.album.trim().lowercase() }
+        return groups.filter { it.value.size >= 2 }.map { (key, list) ->
+            val v = list.sortedWith(compareBy<Track> { it.path == null }.thenBy { (it.path ?: "").lowercase() }.thenBy { it.addedAt }.thenBy { it.title })
+            // the most common spelling; on a tie — the one met first
+            fun common(f: (Track) -> String): Pair<String, Int> {
+                val n = LinkedHashMap<String, Int>()
+                for (t in v) { val x = f(t).trim(); if (x.isNotEmpty()) n[x] = (n[x] ?: 0) + 1 }
+                return (n.entries.sortedByDescending { it.value }.firstOrNull()?.key ?: "") to n.size
+            }
+            val (artist, artists) = common { it.artist }
+            Album(key, common { it.album }.first, if (artists > 1) "" else artist, v.firstNotNullOfOrNull { it.thumb }, v.maxOf { it.addedAt }, v.map { it.id })
+        }.sortedWith(compareByDescending<Album> { it.addedAt }.thenBy { it.key })
+    }
+
     fun anime(id: String) = _lib.value.anime.firstOrNull { it.id == id }
     fun editAnime(id: String, f: (Anime) -> Anime) = edit { l -> l.copy(anime = l.anime.map { if (it.id == id) f(it) else it }) }
     fun deleteAnime(id: String) = edit { l -> l.copy(anime = l.anime.filterNot { it.id == id }) }

@@ -25,6 +25,9 @@ data class Track(
     val thumb get() = videoId?.let { "https://i.ytimg.com/vi/$it/mqdefault.jpg" } ?: cover
 }
 
+/** An album built from the library's tracks (Store.albums). key — the lowercase name; artist "" — several artists. */
+data class Album(val key: String, val name: String, val artist: String, val cover: String?, val addedAt: Long, val ids: List<String>)
+
 @Serializable
 data class Playlist(
     val id: String,

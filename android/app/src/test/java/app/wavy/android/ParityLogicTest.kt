@@ -1,7 +1,9 @@
 package app.wavy.android
 
 import app.wavy.android.data.AnimeParse
+import app.wavy.android.data.Library
 import app.wavy.android.data.Lyrics
+import app.wavy.android.data.Store
 import app.wavy.android.data.Track
 import app.wavy.android.data.json
 import app.wavy.android.yt.Spotify
@@ -74,6 +76,15 @@ class ParityLogicTest {
         for (c in cases("lyrics_lrc")) {
             val want = (c["lines"] as JsonArray).map { l -> l.jsonArray.let { it[0].jsonPrimitive.double to it[1].jsonPrimitive.content } }
             assertEquals(c.s("lrc"), want, Lyrics.parseLrc(c.s("lrc")))
+        }
+    }
+
+    @Test fun albums() {
+        for (c in cases("albums")) {
+            val tracks = c["tracks"]!!.jsonArray.map { json.decodeFromJsonElement(Track.serializer(), it) }
+            val got = Store.albums(Library(tracks = tracks.associateBy { it.id })).map { listOf(it.key, it.name, it.artist, it.ids) }
+            val want = c["albums"]!!.jsonArray.map { a -> a.jsonObject.let { listOf(it.s("key"), it.s("name"), it.s("artist"), it["ids"]!!.jsonArray.map { i -> i.jsonPrimitive.content }) } }
+            assertEquals(c.s("what"), want, got)
         }
     }
 }

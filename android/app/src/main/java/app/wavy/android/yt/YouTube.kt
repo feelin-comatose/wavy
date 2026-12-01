@@ -9,6 +9,7 @@ import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.StreamingService.LinkType
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
+import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
 import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
@@ -61,6 +62,24 @@ object YouTube {
             if (songs.isNotEmpty()) return songs.take(limit).map { toTrack(it, true) }
         }
         return run(YoutubeSearchQueryHandlerFactory.VIDEOS).take(limit).map { toTrack(it, music) }
+    }
+
+    /** A found album: name, artist or channel, cover, link to its playlist; official — a YouTube Music album (not a playlist). */
+    class AlbumHit(val name: String, val sub: String, val cover: String?, val url: String, val official: Boolean)
+
+    /**
+     * Album search (as on the PC): YouTube Music albums; if it finds none (its search is sometimes empty),
+     * YouTube playlists — that's where full albums are uploaded. Play one through importUrl(hit.url).
+     */
+    fun searchAlbums(query: String, limit: Int = 12): List<AlbumHit> {
+        init()
+        val yt = ServiceList.YouTube
+        fun run(filter: String) = SearchInfo.getInfo(yt, yt.searchQHFactory.fromQuery(query, listOf(filter), ""))
+            .relatedItems.filterIsInstance<PlaylistInfoItem>()
+        val albums = runCatching { run(YoutubeSearchQueryHandlerFactory.MUSIC_ALBUMS) }.getOrDefault(emptyList())
+        val official = albums.isNotEmpty()
+        val list = albums.ifEmpty { run(YoutubeSearchQueryHandlerFactory.PLAYLISTS) }
+        return list.take(limit).map { AlbumHit(it.name, cleanArtist(it.uploaderName ?: ""), it.thumbnails.maxByOrNull { t -> t.height }?.url, it.url, official) }
     }
 
     /** Playlist / album / video by link (YouTube, YouTube Music, SoundCloud, Bandcamp…). */

@@ -64,3 +64,19 @@ fn lyrics_lrc() {
         assert_eq!(lyrics::parse_lrc(s(&c["lrc"])), want, "{}", s(&c["lrc"]));
     }
 }
+
+#[test]
+fn albums() {
+    let dir = std::env::temp_dir().join(format!("wavy-parity-albums-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for c in cases("albums") {
+        let mut store = wavy_core::store::Store::open(&dir);
+        let tracks: Vec<Track> = serde_json::from_value(c["tracks"].clone()).unwrap();
+        store.lib.tracks = tracks.into_iter().map(|t| (t.id.clone(), t)).collect();
+        let got: Vec<(String, String, String, Vec<String>)> = store.albums().into_iter().map(|a| (a.key, a.name, a.artist, a.ids)).collect();
+        let want: Vec<(String, String, String, Vec<String>)> = c["albums"].as_array().unwrap().iter()
+            .map(|a| (s(&a["key"]).into(), s(&a["name"]).into(), s(&a["artist"]).into(), a["ids"].as_array().unwrap().iter().map(|i| s(i).to_string()).collect())).collect();
+        assert_eq!(got, want, "{}", s(&c["what"]));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
