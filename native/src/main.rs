@@ -236,6 +236,8 @@ struct App {
 
     queue: Vec<String>,
     qi: usize,
+    /// The queue's own order while it is shuffled (to bring it back when shuffle is turned off); None — not shuffled.
+    unshuffled: Option<Vec<String>>,
     current: Option<Track>,
     token: u64,
     loading: bool,
@@ -446,7 +448,7 @@ impl App {
             tx, rx, covers: dir.join("covers"), cache,
             view: View::Library, filter: String::new(), search_q: String::new(), searching: false, results: vec![], album_results: vec![],
             selected: HashSet::new(), last_clicked: None,
-            queue: vec![], qi: 0, current: None, token: 0, loading: false, errors_in_row: 0, pending_next: false, seek_drag: None,
+            queue: vec![], qi: 0, unshuffled: None, current: None, token: 0, loading: false, errors_in_row: 0, pending_next: false, seek_drag: None,
             last_pushed: (None, false), pushed_clock: (0.0, false, Instant::now()), shown_at: Instant::now(),
             modal: None, toast, show_queue: false, yt_version: None,
             media, media_rx, resume: None, session_saved: Instant::now(), spin: 0.0,
@@ -580,7 +582,9 @@ impl App {
         let mut q = ids;
         let mut start = start.min(q.len() - 1);
         let shuffle = self.settings().shuffle;
+        self.unshuffled = None;
         if force_shuffle || shuffle {
+            self.unshuffled = Some(q.clone());
             let first = if force_shuffle && start == 0 { None } else { Some(q.remove(start)) };
             self.smart_shuffle(&mut q);
             if let Some(f) = first { q.insert(0, f); }
@@ -593,14 +597,91 @@ impl App {
     }
 
     /// Spotify-like shuffle: songs of one artist (and one album) are spread over the queue.
+    /// Settings → Shuffle (docs/shuffle.md). Every change goes through `Act::Settings({"shuffleOpts": …})`.
+    fn shuffle_settings_ui(&self, ui: &mut egui::Ui, s: &wavy_core::store::Settings, acts: &mut Vec<Act>) {
+        let o = &s.shuffle_opts;
+        let mut set = |v: serde_json::Value| acts.push(Act::Settings(json!({ "shuffleOpts": v })));
+        let hint = |ui: &mut egui::Ui, t: &str| { ui.label(RichText::new(t).color(th().muted).size(12.0)); };
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(l!("Режим", "Mode")).color(th().text));
+            if ui.selectable_label(o.mode != "random", l!("Умный", "Smart")).clicked() { set(json!({"mode": "smart"})); }
+            if ui.selectable_label(o.mode == "random", l!("Обычный случайный", "Plain random")).clicked() { set(json!({"mode": "random"})); }
+        });
+        hint(ui, if o.mode == "random" { l!("Любой порядок равновероятен — песни одного исполнителя могут идти подряд.", "Every order is equally likely — one artist's songs can come in a row.") }
+            else { l!("Как в Spotify: песни одного исполнителя и альбома разнесены по всей очереди.", "Like Spotify: one artist's and one album's songs are spread across the queue.") });
+        ui.add_enabled_ui(o.mode != "random", |ui| {
+            let mut v = o.spread_artists;
+            if ui.checkbox(&mut v, l!("Разносить песни одного исполнителя", "Keep one artist's songs apart")).changed() { set(json!({"spreadArtists": v})); }
+            let mut v = o.spread_albums;
+            if ui.checkbox(&mut v, l!("Разносить песни одного альбома", "Keep one album's songs apart")).changed() { set(json!({"spreadAlbums": v})); }
+            let mut v = o.main_artist_only;
+            if ui.checkbox(&mut v, l!("«A feat. B» и «A, B» считать исполнителем A", "Count “A feat. B” and “A, B” as artist A")).changed() { set(json!({"mainArtistOnly": v})); }
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(l!("Случайность", "Randomness")).color(th().text));
+                let mut r = o.randomness.clamp(0.0, 1.0);
+                if ui.add(egui::Slider::new(&mut r, 0.0..=1.0).step_by(0.05).custom_formatter(|v, _| format!("{:.0}%", v * 100.0))).changed() { set(json!({"randomness": r})); }
+            });
+            hint(ui, l!("0% — песни расставлены строго через равные промежутки, 100% — свободнее.", "0% — songs are placed at strictly even gaps, 100% — looser."));
+        });
+        let mut v = o.separate_versions;
+        if ui.checkbox(&mut v, l!("Не ставить подряд версии одной песни (live, remix, кавер)", "Don't play versions of one song in a row (live, remix, cover)")).changed() { set(json!({"separateVersions": v})); }
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(l!("Недавно игравшие — в конец, часов:", "Recently played go last, hours:")).color(th().text));
+            let mut h = o.recent_hours;
+            if ui.add(egui::DragValue::new(&mut h).range(0..=168)).changed() { set(json!({"recentHours": h})); }
+            hint(ui, if h == 0 { l!("(выключено)", "(off)") } else { "" });
+        });
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(l!("Чаще в начале:", "Earlier in the queue:")).color(th().text));
+            for (k, name) in [("none", l!("ничего", "nothing")), ("liked", l!("лайкнутые", "liked")), ("unplayed", l!("редко слушанные", "rarely played")), ("top", l!("любимые по прослушиваниям", "most played"))] {
+                if ui.selectable_label(o.favor == k || (k == "none" && !["liked", "unplayed", "top"].contains(&o.favor.as_str())), name).clicked() { set(json!({"favor": k})); }
+            }
+        });
+        if o.favor != "none" {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(l!("Насколько сильно", "How strongly")).color(th().muted));
+                let mut f = o.favor_strength.clamp(0.0, 1.0);
+                if ui.add(egui::Slider::new(&mut f, 0.0..=1.0).step_by(0.05).custom_formatter(|v, _| format!("{:.0}%", v * 100.0))).changed() { set(json!({"favorStrength": f})); }
+            });
+        }
+        let mut v = o.reshuffle_on_repeat;
+        if ui.checkbox(&mut v, l!("При повторе очереди — новый порядок каждый круг", "With repeat all — a new order every time round")).changed() { set(json!({"reshuffleOnRepeat": v})); }
+        let mut v = o.restore_order;
+        if ui.checkbox(&mut v, l!("Выключил перемешивание — вернуть исходный порядок", "Turning shuffle off brings back the original order")).changed() { set(json!({"restoreOrder": v})); }
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(l!("Добавленное в очередь:", "Added to the queue:")).color(th().text));
+            for (k, name) in [("end", l!("в конец", "at the end")), ("random", l!("в случайные места", "at random spots")), ("reshuffle", l!("перемешать всё заново", "reshuffle everything"))] {
+                if ui.selectable_label(o.added == k || (k == "end" && !["random", "reshuffle"].contains(&o.added.as_str())), name).clicked() { set(json!({"added": k})); }
+            }
+        });
+        hint(ui, l!("«Играть далее» всегда играет следующим.", "“Play next” always plays next."));
+        ui.horizontal(|ui| {
+            if ui.link(l!("Как это работает", "How it works")).clicked() { acts.push(Act::OpenUrl(format!("https://github.com/{}/blob/main/docs/shuffle.md", update::REPO))); }
+            if *o != wavy_core::shuffle::ShuffleOpts::default() && ui.link(l!("сбросить", "reset")).clicked() {
+                // settings merge, so reset writes every default explicitly
+                acts.push(Act::Settings(json!({ "shuffleOpts": serde_json::to_value(wavy_core::shuffle::ShuffleOpts::default()).unwrap() })));
+            }
+        });
+    }
+
+    /// Uses the shuffle settings (docs/shuffle.md).
     fn smart_shuffle(&self, ids: &mut Vec<String>) {
-        let tracks: Vec<(String, String)> = {
-            let s = self.store.lock().unwrap();
-            ids.iter().map(|id| s.lib.tracks.get(id).map(|t| (t.artist.clone(), t.album.clone())).unwrap_or_default()).collect()
-        };
-        let items: Vec<(&str, &str)> = tracks.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
-        let order = wavy_core::shuffle::order(&items, &mut wavy_core::shuffle::Rng::seeded());
+        let order = self.store.lock().unwrap().shuffle_order(ids, &mut wavy_core::shuffle::Rng::seeded());
         *ids = order.into_iter().map(|i| std::mem::take(&mut ids[i])).collect();
+    }
+
+    /// Shuffle was turned off: the list's own order comes back, the same song keeps playing.
+    fn unshuffle(&mut self) {
+        let Some(orig) = self.unshuffled.take() else { return };
+        let Some(cur) = self.queue.get(self.qi).cloned() else { return };
+        // songs removed from the queue stay out; songs added while shuffled go after the rest
+        let mut left: HashMap<&str, usize> = HashMap::new();
+        for id in &self.queue { *left.entry(id.as_str()).or_default() += 1; }
+        let mut q: Vec<String> = Vec::with_capacity(self.queue.len());
+        for id in &orig { if let Some(n) = left.get_mut(id.as_str()).filter(|n| **n > 0) { *n -= 1; q.push(id.clone()); } }
+        for id in &self.queue { if let Some(n) = left.get_mut(id.as_str()).filter(|n| **n > 0) { *n -= 1; q.push(id.clone()); } }
+        self.qi = q.iter().position(|x| *x == cur).unwrap_or(0);
+        self.queue = q;
     }
 
     fn load_current(&mut self, ctx: &egui::Context) {
@@ -762,7 +843,19 @@ impl App {
         let repeat = self.settings().repeat;
         if auto && repeat == "one" && self.errors_in_row == 0 { self.audio.seek(0.0); if self.audio.finished() { self.load_current(ctx); } return; }
         if self.qi + 1 < self.queue.len() { self.qi += 1; }
-        else if repeat == "all" || !auto { self.qi = 0; }
+        else if repeat == "all" || !auto {
+            self.qi = 0;
+            // shuffled queue starts over: a new order (the song that just ended doesn't open it)
+            let s = self.settings();
+            if s.shuffle && s.shuffle_opts.reshuffle_on_repeat && self.unshuffled.is_some() && self.queue.len() > 2 {
+                let last = self.queue.pop().unwrap();
+                let mut q = std::mem::take(&mut self.queue);
+                self.smart_shuffle(&mut q);
+                let at = 1 + wavy_core::shuffle::Rng::seeded().below(q.len());
+                q.insert(at, last);
+                self.queue = q;
+            }
+        }
         else { self.audio.stop(); self.push_state(); return; }
         self.load_current(ctx);
     }
@@ -866,7 +959,10 @@ impl App {
             Act::Shuffle => {
                 let v = !self.settings().shuffle;
                 self.store.lock().unwrap().patch_settings(&json!({"shuffle": v}));
-                if v && self.qi + 1 < self.queue.len() { let mut rest = self.queue.split_off(self.qi + 1); self.smart_shuffle(&mut rest); self.queue.extend(rest); }
+                if v {
+                    self.unshuffled = Some(self.queue.clone());
+                    if self.qi + 1 < self.queue.len() { let mut rest = self.queue.split_off(self.qi + 1); self.smart_shuffle(&mut rest); self.queue.extend(rest); }
+                } else if self.settings().shuffle_opts.restore_order { self.unshuffle(); } else { self.unshuffled = None; }
             }
             Act::Repeat => {
                 let r = match self.settings().repeat.as_str() { "off" => "all", "all" => "one", _ => "off" };
@@ -932,12 +1028,27 @@ impl App {
             Act::PlayNext(ids) => {
                 if self.current.is_none() { return self.play_list(ids, 0, false, ctx); }
                 let n = ids.len();
+                // the unshuffled order gets them after the current song too
+                if let (Some(u), Some(cur)) = (self.unshuffled.as_mut(), self.queue.get(self.qi)) {
+                    let at = u.iter().position(|x| x == cur).map_or(u.len(), |p| p + 1);
+                    for (k, id) in ids.iter().enumerate() { u.insert(at + k, id.clone()); }
+                }
                 for (k, id) in ids.into_iter().enumerate() { self.queue.insert((self.qi + 1 + k).min(self.queue.len()), id); }
                 self.toast(if n > 1 { lf!("{n} треков сыграют следующими", "{n} tracks will play next") } else { l!("Сыграет следующим", "Will play next").into() }, false);
             }
             Act::Enqueue(ids) => {
                 if self.current.is_none() { return self.play_list(ids, 0, false, ctx); }
-                self.queue.extend(ids);
+                if let Some(u) = self.unshuffled.as_mut() { u.extend(ids.iter().cloned()); }
+                let s = self.settings();
+                if s.shuffle && self.unshuffled.is_some() && s.shuffle_opts.added != "end" {
+                    let mut rng = wavy_core::shuffle::Rng::seeded();
+                    if s.shuffle_opts.added == "reshuffle" {
+                        let mut rest = self.queue.split_off((self.qi + 1).min(self.queue.len()));
+                        rest.extend(ids);
+                        self.smart_shuffle(&mut rest);
+                        self.queue.extend(rest);
+                    } else { wavy_core::shuffle::insert_random(&mut self.queue, self.qi, ids, &mut rng); }
+                } else { self.queue.extend(ids); }
                 self.toast(l!("Добавлено в очередь", "Added to queue"), false);
             }
             Act::AddTo(pid, ids) => {
@@ -1323,6 +1434,7 @@ impl App {
                 };
                 let resume_pos = if ep.is_none() && a.last.as_deref() == Some(a.episodes[start].as_str()) && a.last_pos > 5.0 { a.last_pos } else { 0.0 };
                 self.queue = a.episodes.clone();
+                self.unshuffled = None;
                 self.qi = start;
                 self.resume = (resume_pos > 0.0).then(|| (a.episodes[start].clone(), resume_pos, true));
                 self.video = None;
@@ -4238,6 +4350,8 @@ impl App {
                             let mut blur = s.background_blur;
                             if ui.checkbox(&mut blur, l!("Размыть картинку (текст читается легче)", "Blur the picture (text is easier to read)")).changed() { acts.push(Act::Settings(json!({"backgroundBlur": blur}))); }
                         }
+                        section(ui, l!("\u{E422}  Перемешивание", "\u{E422}  Shuffle"));
+                        self.shuffle_settings_ui(ui, &s, acts);
                         section(ui, "\u{E61A}  Discord Rich Presence");
                         let mut en = s.discord.enabled;
                         if ui.checkbox(&mut en, l!("Показывать, что я слушаю, в профиле Discord", "Show what I'm listening to in my Discord profile")).changed() { acts.push(Act::Settings(json!({"discord": {"enabled": en}}))); }

@@ -24,6 +24,7 @@ All builds are on the [Releases](https://github.com/feelin-comatose/wavy/release
 - **YouTube Music / YouTube / SoundCloud / Bandcamp**: import a playlist, album or video by link (or just press `Ctrl+V` in the window), search YouTube, keep a playlist in sync with its source. Under the hood it's **yt-dlp**: if it isn't installed, Wavy downloads it once by itself. Tracks are downloaded into a cache (up to ~1.5 GB) and the next one is fetched in advance.
   - If a video is deleted or becomes 18+ (YouTube won't serve those without signing in), Wavy looks for the same track in another video (up to three attempts) and remembers the replacement. To play 18+ videos themselves, set cookies in Settings ("YouTube 18+"): from Firefox (signed in to YouTube) or a `cookies.txt` file. Cookies are used only for those videos. Chrome and Edge on Windows hide their cookies, so getting them often fails.
 - Playlists, queue, shuffle, repeat (off / all / one), "play next", context menu. The queue can be saved as a playlist in one click.
+- **Smart shuffle**, like Spotify's: one artist's and one album's songs are spread across the queue instead of landing side by side. Everything about it can be tuned in Settings → Shuffle (plain random mode, how strict the spacing is, liked or rarely played songs first, recently played last, a new order on every repeat, and more): see [docs/shuffle.md](docs/shuffle.md). The phone app has the same settings.
 - **Undo**: deleting a playlist, tracks or an anime title shows an "Undo" button for a few seconds (or press `Ctrl+Z`).
 - **Internet radio**: paste a station link (Icecast/SHOUTcast stream, or a `.pls`/`.m3u` file) into "By link". Stations go into a "Radio" playlist; the current song shows in the player, and a dropped connection reconnects by itself. Stations sync to the phone too.
 - **Your own music server**: Navidrome, Jellyfin (Subsonic plugin), Airsonic, Gonic and other Subsonic-API servers. Settings → Own music server: sign in, then import its playlists and albums; songs stream in their original quality and are cached for replays. Only a key derived from your password is stored.
@@ -169,7 +170,7 @@ overlay/   the OBS overlay page
 android/   the Android app
 testdata/  test cases shared by the PC and Android implementations
 addons/    example addons (see docs/addons.md)
-docs/      addon API reference
+docs/      addon API reference, shuffle settings
 ```
 
 Fonts: Inter (OFL), icons: Phosphor (MIT). Details in `native/assets/README.md`.

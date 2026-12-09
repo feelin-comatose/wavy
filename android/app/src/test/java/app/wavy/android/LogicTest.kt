@@ -6,6 +6,7 @@ import app.wavy.android.data.Shikimori
 import app.wavy.android.data.Store
 import app.wavy.android.data.Sync
 import app.wavy.android.data.Track
+import app.wavy.android.data.ShuffleOpts
 import app.wavy.android.player.Shuffle
 import app.wavy.android.yt.Spotify
 import org.junit.Assert.assertArrayEquals
@@ -18,23 +19,52 @@ import java.nio.file.Files
 
 class LogicTest {
     // mirrors core/src/shuffle.rs tests
-    @Test fun shuffleSpreadsArtists() {
-        val items = (0 until 30).map { listOf("A", "B", "C")[it % 3] to "" }
-        var near = 0
-        repeat(200) { s ->
-            val o = Shuffle.order(items, kotlin.random.Random(s))
-            assertEquals((0 until 30).toList(), o.sorted())
-            near += o.zipWithNext().count { (a, b) -> items[a].first == items[b].first }
-        }
-        assertTrue("too many neighbours: $near", near < 200 * 3)
-        val big = List(20) { "Big" to "" } + List(4) { "Small" to "" }
+    private fun item(artist: String, album: String = "", title: String = "", favor: Double = 0.0, recent: Boolean = false) = Shuffle.Item(artist, album, title, favor, recent)
+    private fun rnd(s: Int) = kotlin.random.Random(s)
+
+    @Test fun shuffleIsAPermutation() {
+        val items = (0 until 57).map { i -> item(listOf("A", "B", "", "C feat. D")[i % 4], listOf("x", "y", "")[i % 3], listOf("t", "u", "t (live)")[i % 3], (i % 2).toDouble(), i % 5 == 0) }
+        val opts = listOf(ShuffleOpts(), ShuffleOpts(mode = "random"), ShuffleOpts(spreadArtists = false),
+            ShuffleOpts(favor = "liked", favorStrength = 1f, randomness = 1f, mainArtistOnly = false))
+        for (o in opts) repeat(30) { s -> assertEquals((0 until 57).toList(), Shuffle.order(items, o, rnd(s)).sorted()) }
+        assertTrue(Shuffle.order(emptyList()).isEmpty())
+    }
+
+    @Test fun shuffleSpreadsArtistsAndAlbums() {
+        val items = (0 until 30).map { item(listOf("A", "B", "C")[it % 3]) }
+        fun near(o: ShuffleOpts) = (0 until 200).sumOf { s -> Shuffle.order(items, o, rnd(s)).zipWithNext().count { (a, b) -> items[a].artist == items[b].artist } }
+        assertTrue(near(ShuffleOpts()) < 200 * 3)
+        assertTrue(near(ShuffleOpts(mode = "random")) > 200 * 7)
+        val big = List(20) { item("Big") } + List(4) { item("Small") }
         repeat(50) { s ->
-            val pos = Shuffle.order(big, kotlin.random.Random(s)).withIndex().filter { it.value >= 20 }.map { it.index }
+            val pos = Shuffle.order(big, rnd = rnd(s)).withIndex().filter { it.value >= 20 }.map { it.index }
             assertTrue("$pos", pos.zipWithNext().all { (a, b) -> b - a >= 3 })
+        }
+        val albums = (0 until 20).map { item("A", listOf("one", "two")[it % 2]) }
+        fun same(o: ShuffleOpts) = (0 until 100).sumOf { s -> Shuffle.order(albums, o, rnd(s)).zipWithNext().count { (a, b) -> albums[a].album == albums[b].album } }
+        assertTrue(same(ShuffleOpts()) < 100 * 3)
+        assertTrue(same(ShuffleOpts(spreadAlbums = false)) > 100 * 6)
+        assertTrue(same(ShuffleOpts(spreadArtists = false)) < 100 * 3)
+    }
+
+    @Test fun shuffleRecentLastFavoredFirstVersionsApart() {
+        val rec = (0 until 20).map { item("A", recent = it < 5) }
+        repeat(20) { s -> assertTrue(Shuffle.order(rec, rnd = rnd(s)).drop(15).all { it < 5 }) }
+        val fav = (0 until 40).map { item(listOf("A", "B", "C", "D")[it % 4], favor = if (it < 10) 1.0 else 0.0) }
+        fun avg(o: ShuffleOpts) = (0 until 100).sumOf { s -> Shuffle.order(fav, o, rnd(s)).withIndex().filter { it.value < 10 }.sumOf { it.index.toDouble() } / 10 } / 100
+        assertTrue(avg(ShuffleOpts(favor = "liked", favorStrength = 1f)) < avg(ShuffleOpts()) * 0.5)
+        val songs = (0 until 18).map { item(listOf("A", "B", "C")[it % 3], title = listOf("Song", "Other", "Song (Live)", "Third", "Fourth", "Fifth")[it % 6]) }
+        repeat(100) { s ->
+            val o = Shuffle.order(songs, ShuffleOpts(mode = "random"), rnd(s))
+            assertTrue("$s", o.zipWithNext().all { (a, b) -> Shuffle.titleKey(songs[a].title) != Shuffle.titleKey(songs[b].title) })
         }
         assertEquals("eve", Shuffle.artistKey("Eve feat. Ado"))
         assertEquals("yoasobi", Shuffle.artistKey("YOASOBI, Ikura"))
-        assertTrue(Shuffle.order(emptyList()).isEmpty())
+        assertEquals("idol", Shuffle.titleKey("Idol (Official Video) [4K]"))
+        assertEquals("idol", Shuffle.titleKey("Idol  feat. X"))
+        val v = (0 until 10).toMutableList()
+        Shuffle.insertRandom(v, 3, listOf(100, 101, 102), rnd(7))
+        assertEquals(listOf(0, 1, 2, 3), v.take(4)); assertEquals(13, v.size)
     }
 
     @Test fun spotifyUrls() {

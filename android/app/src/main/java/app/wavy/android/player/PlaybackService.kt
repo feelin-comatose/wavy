@@ -36,17 +36,68 @@ class PlaybackService : MediaSessionService() {
     private var bubble: FloatingBubble? = null
     private var errorsInRow = 0
 
+    /** The song ids the current shuffle order was made for (to tell our own changes from new songs). */
     private var shuffledFor: List<String> = emptyList()
+    /** The list index that was playing, to notice the shuffled queue starting over. */
+    private var playingIdx = -1
 
-    /** Replaces ExoPlayer's plain random order with the artist-spreading one; the current song goes first. */
-    private fun smartShuffle(player: ExoPlayer) {
-        val ids = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
-        if (ids == shuffledFor || ids.isEmpty()) return // our own setShuffleOrder also reports a playlist change
-        shuffledFor = ids
-        val items = ids.map { id -> Store.track(id)?.let { it.artist to it.album } ?: ("" to "") }
-        val cur = player.currentMediaItemIndex
-        val order = listOf(cur) + Shuffle.order(items).filter { it != cur }
+    private fun ids(player: ExoPlayer) = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
+
+    /** The player's current shuffle order (list indices, in play order). */
+    private fun currentOrder(player: ExoPlayer): List<Int> {
+        val tl = player.currentTimeline
+        if (tl.isEmpty) return emptyList()
+        val out = ArrayList<Int>(tl.windowCount)
+        var i = tl.getFirstWindowIndex(true)
+        while (i != C.INDEX_UNSET && out.size < tl.windowCount) { out.add(i); i = tl.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, true) }
+        return out
+    }
+
+    private fun setOrder(player: ExoPlayer, order: List<Int>) =
         player.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order.toIntArray(), System.currentTimeMillis()))
+
+    /** Replaces ExoPlayer's plain random order with ours (Shuffle.kt, by the settings); the current song goes first. */
+    private fun reshuffle(player: ExoPlayer, avoidSecond: Int = -1) {
+        val ids = ids(player)
+        shuffledFor = ids
+        if (ids.isEmpty()) return
+        val cur = player.currentMediaItemIndex
+        val order = (listOf(cur) + Shuffle.orderFor(ids, Store.lib.value).filter { it != cur }).toMutableList()
+        // the song that just ended doesn't play again right away
+        if (avoidSecond >= 0 && order.size > 2 && order[1] == avoidSecond) { val j = 2 + kotlin.random.Random.nextInt(order.size - 2); order[1] = order[j]; order[j] = avoidSecond }
+        setOrder(player, order)
+    }
+
+    /** The song list changed while shuffling: new songs are placed by the "added" setting, the rest keeps its order. */
+    private fun playlistChanged(player: ExoPlayer) {
+        val ids = ids(player)
+        val old = shuffledFor
+        if (ids == old) return // our own setShuffleOrder also reports a playlist change
+        val k = ids.size - old.size
+        var p = 0
+        while (p < old.size && p < ids.size && ids[p] == old[p]) p++
+        // a block of songs removed at p: ExoPlayer keeps the order of the rest
+        if (k < 0 && old.isNotEmpty() && ids.subList(p, ids.size) == old.subList(p - k, old.size)) { shuffledFor = ids; return }
+        // otherwise, unless a block of k songs was inserted at p, it's a new list
+        if (old.isEmpty() || k <= 0 || ids.subList(p + k, ids.size) != old.subList(p, old.size)) return reshuffle(player)
+        shuffledFor = ids
+        val added = (p until p + k).toList()
+        val rest = currentOrder(player).filter { it !in p until p + k }
+        val at = rest.indexOf(player.currentMediaItemIndex) + 1
+        val order = rest.toMutableList()
+        val mode = Store.lib.value.settings.shuffleOpts.added
+        when {
+            p == Shuffle.playNextAt -> order.addAll(at, added)
+            mode == "random" -> Shuffle.insertRandom(order, at - 1, added)
+            mode == "reshuffle" -> {
+                val upcoming = order.subList(at, order.size).toList() + added
+                val sub = Shuffle.orderFor(upcoming.map { ids[it] }, Store.lib.value)
+                while (order.size > at) order.removeAt(order.size - 1)
+                order.addAll(sub.map { upcoming[it] })
+            }
+            else -> order.addAll(added)
+        }
+        setOrder(player, order)
     }
 
     override fun onCreate() {
@@ -80,11 +131,22 @@ class PlaybackService : MediaSessionService() {
                 errorsInRow++
                 if (errorsInRow < 5 && player.hasNextMediaItem()) { player.seekToNextMediaItem(); player.prepare(); player.play() }
             }
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) errorsInRow = 0 }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) errorsInRow = 0
+                val prev = playingIdx
+                playingIdx = player.currentMediaItemIndex
+                // the shuffled queue starts over (repeat all): a new order every time round
+                val tl = player.currentTimeline
+                if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED && player.shuffleModeEnabled && player.repeatMode == Player.REPEAT_MODE_ALL
+                    && Store.lib.value.settings.shuffleOpts.reshuffleOnRepeat && !tl.isEmpty && tl.windowCount > 2
+                    && prev == tl.getLastWindowIndex(true) && playingIdx == tl.getFirstWindowIndex(true)) reshuffle(player, avoidSecond = prev)
+            }
             override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying) errorsInRow = 0 }
-            override fun onShuffleModeEnabledChanged(on: Boolean) { shuffledFor = emptyList(); if (on) smartShuffle(player) }
+            override fun onShuffleModeEnabledChanged(on: Boolean) { if (on) reshuffle(player) }
             override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-                if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED && player.shuffleModeEnabled) smartShuffle(player)
+                if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
+                if (player.shuffleModeEnabled) playlistChanged(player)
+                Shuffle.playNextAt = -1
             }
         })
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

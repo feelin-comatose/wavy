@@ -94,6 +94,7 @@ object PlayerConn {
     fun playNext(ids: List<String>) {
         val c = controller ?: return
         if (c.mediaItemCount == 0) return play(ids)
+        Shuffle.playNextAt = c.currentMediaItemIndex + 1 // keeps them next in the shuffle order too
         c.addMediaItems(c.currentMediaItemIndex + 1, ids.mapNotNull(Store::track).map(Media::item))
     }
 

@@ -43,6 +43,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.wavy.android.data.Store
+import app.wavy.android.data.ShuffleOpts
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -132,6 +134,8 @@ fun SettingsScreen(
             }
         }
 
+        ShuffleSection(s.shuffleOpts)
+
         Section(L("Мини-плеер поверх приложений", "Mini player over apps")) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(L("Показывать плавающий плеер, когда Wavy свёрнут (поверх игр и других приложений)", "Show a floating player when Wavy is minimized (over games and other apps)"), Modifier.weight(1f), color = Muted, fontSize = 13.sp)
@@ -209,4 +213,61 @@ private fun Swatch(color: androidx.compose.ui.graphics.Color, selected: Boolean,
             .background(color).clickable(onClickLabel = label, onClick = onClick)
             .semantics { contentDescription = label }
     )
+}
+
+/** Settings → Shuffle (docs/shuffle.md); the same options as the desktop's. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ShuffleSection(o: ShuffleOpts) {
+    fun set(f: (ShuffleOpts) -> ShuffleOpts) = Store.settings { it.copy(shuffleOpts = f(it.shuffleOpts)) }
+    val uri = LocalUriHandler.current
+    val sliderColors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent)
+    @Composable fun Toggle(on: Boolean, text: String, enabled: Boolean = true, onChange: (Boolean) -> Unit) =
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(text, Modifier.weight(1f), color = if (enabled) TextC else Muted, fontSize = 14.sp)
+            Switch(on, onChange, enabled = enabled, colors = SwitchDefaults.colors(checkedTrackColor = Accent, checkedThumbColor = OnAccent))
+        }
+    @Composable fun Hint(text: String) = Text(text, color = Muted, fontSize = 12.sp)
+    val smart = o.mode != "random"
+    Section(L("Перемешивание", "Shuffle")) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill(L("Умный", "Smart"), primary = smart) { set { it.copy(mode = "smart") } }
+            Pill(L("Обычный случайный", "Plain random"), primary = !smart) { set { it.copy(mode = "random") } }
+        }
+        Hint(if (smart) L("Как в Spotify: песни одного исполнителя и альбома разнесены по всей очереди.", "Like Spotify: one artist's and one album's songs are spread across the queue.")
+             else L("Любой порядок равновероятен — песни одного исполнителя могут идти подряд.", "Every order is equally likely — one artist's songs can come in a row."))
+        Toggle(o.spreadArtists, L("Разносить песни одного исполнителя", "Keep one artist's songs apart"), smart) { v -> set { it.copy(spreadArtists = v) } }
+        Toggle(o.spreadAlbums, L("Разносить песни одного альбома", "Keep one album's songs apart"), smart) { v -> set { it.copy(spreadAlbums = v) } }
+        Toggle(o.mainArtistOnly, L("«A feat. B» и «A, B» считать исполнителем A", "Count “A feat. B” and “A, B” as artist A"), smart) { v -> set { it.copy(mainArtistOnly = v) } }
+        if (smart) {
+            Text(L("Случайность: ${(o.randomness * 100).toInt()}%", "Randomness: ${(o.randomness * 100).toInt()}%"), color = TextC, fontSize = 14.sp)
+            Slider(o.randomness.coerceIn(0f, 1f), { v -> set { it.copy(randomness = (v * 20).toInt() / 20f) } }, valueRange = 0f..1f, colors = sliderColors)
+            Hint(L("0% — строго через равные промежутки, 100% — свободнее.", "0% — strictly even gaps, 100% — looser."))
+        }
+        Toggle(o.separateVersions, L("Не ставить подряд версии одной песни (live, remix, кавер)", "Don't play versions of one song in a row (live, remix, cover)")) { v -> set { it.copy(separateVersions = v) } }
+        Text(if (o.recentHours == 0) L("Недавно игравшие — в конец: выключено", "Recently played go last: off")
+             else L("Недавно игравшие — в конец: за ${o.recentHours} ч", "Recently played go last: last ${o.recentHours} h"), color = TextC, fontSize = 14.sp)
+        Slider(o.recentHours.toFloat(), { v -> set { it.copy(recentHours = v.toInt()) } }, valueRange = 0f..168f, colors = sliderColors)
+        Text(L("Чаще в начале", "Earlier in the queue"), color = TextC, fontSize = 14.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((k, name) in listOf("none" to L("ничего", "nothing"), "liked" to L("лайкнутые", "liked"), "unplayed" to L("редко слушанные", "rarely played"), "top" to L("любимые по прослушиваниям", "most played")))
+                Pill(name, primary = o.favor == k || (k == "none" && o.favor !in listOf("liked", "unplayed", "top"))) { set { it.copy(favor = k) } }
+        }
+        if (o.favor != "none") {
+            Text(L("Насколько сильно: ${(o.favorStrength * 100).toInt()}%", "How strongly: ${(o.favorStrength * 100).toInt()}%"), color = Muted, fontSize = 13.sp)
+            Slider(o.favorStrength.coerceIn(0f, 1f), { v -> set { it.copy(favorStrength = (v * 20).toInt() / 20f) } }, valueRange = 0f..1f, colors = sliderColors)
+        }
+        Toggle(o.reshuffleOnRepeat, L("При повторе очереди — новый порядок каждый круг", "With repeat all — a new order every time round")) { v -> set { it.copy(reshuffleOnRepeat = v) } }
+        Text(L("Добавленное в очередь", "Added to the queue"), color = TextC, fontSize = 14.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((k, name) in listOf("end" to L("в конец", "at the end"), "random" to L("в случайные места", "at random spots"), "reshuffle" to L("перемешать всё заново", "reshuffle everything")))
+                Pill(name, primary = o.added == k || (k == "end" && o.added !in listOf("random", "reshuffle"))) { set { it.copy(added = k) } }
+        }
+        Hint(L("«Играть далее» всегда играет следующим.", "“Play next” always plays next."))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill(L("Как это работает", "How it works")) { uri.openUri("https://github.com/feelin-comatose/wavy/blob/main/docs/shuffle.md") }
+            // restoreOrder is the desktop's: keep it when resetting
+            if (o != ShuffleOpts(restoreOrder = o.restoreOrder)) Pill(L("Сбросить", "Reset")) { set { ShuffleOpts(restoreOrder = it.restoreOrder) } }
+        }
+    }
 }

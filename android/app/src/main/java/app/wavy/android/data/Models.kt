@@ -42,6 +42,8 @@ data class Playlist(
 @Serializable
 data class Settings(
     val shuffle: Boolean = false,
+    /** how shuffle orders songs (docs/shuffle.md) */
+    val shuffleOpts: ShuffleOpts = ShuffleOpts(),
     val repeat: String = "off", // off | all | one
     val autoUpdate: Boolean = true,
     val floatingPlayer: Boolean = false,
@@ -62,6 +64,32 @@ data class Settings(
     val backgroundDim: Float = 0.75f,
     /** blur the background picture (Android 12+) so text over it stays easy to read */
     val backgroundBlur: Boolean = false,
+)
+
+/** Shuffle settings; the same fields and defaults as core/src/shuffle.rs `ShuffleOpts`. */
+@Serializable
+data class ShuffleOpts(
+    /** "smart" (spread artists/albums) | "random" */
+    val mode: String = "smart",
+    val spreadArtists: Boolean = true,
+    val spreadAlbums: Boolean = true,
+    /** "A feat. B", "A, B" count as artist A */
+    val mainArtistOnly: Boolean = true,
+    /** versions of one song (same title) never back to back */
+    val separateVersions: Boolean = true,
+    /** 0 — strictly even gaps, 1 — loose */
+    val randomness: Float = 0.2f,
+    /** songs played in the last N hours go to the end; 0 — off */
+    val recentHours: Int = 0,
+    /** "none" | "liked" | "unplayed" | "top": these come earlier */
+    val favor: String = "none",
+    val favorStrength: Float = 0.5f,
+    /** with repeat all: a new order every time round */
+    val reshuffleOnRepeat: Boolean = true,
+    /** songs added to the queue while shuffling: "end" | "random" | "reshuffle" */
+    val added: String = "end",
+    /** desktop only: on Android turning shuffle off always returns to the list's order */
+    val restoreOrder: Boolean = true,
 )
 
 /** Saved queue — to pick up where you left off after a restart. */

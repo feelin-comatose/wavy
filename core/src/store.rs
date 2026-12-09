@@ -72,6 +72,8 @@ pub struct WatchFolder { pub path: String, pub last_scan: u64 }
 pub struct Settings {
     pub volume: f32,
     pub shuffle: bool,
+    /// How shuffle orders songs (docs/shuffle.md).
+    pub shuffle_opts: crate::shuffle::ShuffleOpts,
     pub repeat: String, // off | all | one
     pub discord: DiscordSettings,
     pub overlay: OverlaySettings,
@@ -156,7 +158,7 @@ pub struct Settings {
 }
 impl Default for Settings {
     fn default() -> Self {
-        Self { volume: 0.8, shuffle: false, repeat: "off".into(), discord: Default::default(), overlay: Default::default(), overlay_window: Default::default(), auto_update: true, lang: "ru".into(), theme: "dark".into(), accent: String::new(), background: String::new(), background_dim: 0.75, background_blur: false, addons: Vec::new(), audio_device: String::new(), watch_folders: Vec::new(), visualizer: true, romaji: false, spotify: Default::default(), sort: HashMap::new(), last_build: None, mini: false, mini_pos: None, close_to_tray: false, speed: 1.0, crossfade: 0.0, normalize: false, eq_on: false, eq: [0.0; 10], anime_autoskip: false, anime_next: true, shiki: Default::default(), twitch_channel: String::new(), twitch_sr: false, twitch_max_min: 10, twitch_account: Default::default(), twitch_skip_votes: 3, twitch_reward: String::new(), now_playing_file: false, cache_limit_gb: 0, wifi_sync: false, wifi_pin: String::new(), yt_cookies: String::new(), yt_account: false, hotkeys: HashMap::new(), lastfm: Default::default(), listenbrainz: Default::default(), anilist: Default::default(), subsonic: Default::default(), backup_dir: String::new(), last_backup: 0 }
+        Self { volume: 0.8, shuffle: false, shuffle_opts: Default::default(), repeat: "off".into(), discord: Default::default(), overlay: Default::default(), overlay_window: Default::default(), auto_update: true, lang: "ru".into(), theme: "dark".into(), accent: String::new(), background: String::new(), background_dim: 0.75, background_blur: false, addons: Vec::new(), audio_device: String::new(), watch_folders: Vec::new(), visualizer: true, romaji: false, spotify: Default::default(), sort: HashMap::new(), last_build: None, mini: false, mini_pos: None, close_to_tray: false, speed: 1.0, crossfade: 0.0, normalize: false, eq_on: false, eq: [0.0; 10], anime_autoskip: false, anime_next: true, shiki: Default::default(), twitch_channel: String::new(), twitch_sr: false, twitch_max_min: 10, twitch_account: Default::default(), twitch_skip_votes: 3, twitch_reward: String::new(), now_playing_file: false, cache_limit_gb: 0, wifi_sync: false, wifi_pin: String::new(), yt_cookies: String::new(), yt_account: false, hotkeys: HashMap::new(), lastfm: Default::default(), listenbrainz: Default::default(), anilist: Default::default(), subsonic: Default::default(), backup_dir: String::new(), last_backup: 0 }
     }
 }
 
@@ -364,6 +366,28 @@ impl Store {
     }
 
     /// Library tracks (without anime episodes), newest first.
+    /// Shuffled order of `ids` (as indices) by the shuffle settings: artists, albums, likes, plays, history.
+    pub fn shuffle_order(&self, ids: &[String], rng: &mut crate::shuffle::Rng) -> Vec<usize> {
+        let o = &self.lib.settings.shuffle_opts;
+        let since = if o.recent_hours > 0 { now_ms().saturating_sub(o.recent_hours as u64 * 3_600_000) } else { u64::MAX };
+        let recent: std::collections::HashSet<&str> = if o.recent_hours > 0 {
+            self.lib.history.iter().rev().take_while(|(_, at)| *at >= since).map(|(id, _)| id.as_str()).collect()
+        } else { Default::default() };
+        let max_plays = ids.iter().filter_map(|id| self.lib.plays.get(id)).copied().max().unwrap_or(0).max(1) as f64;
+        let items: Vec<crate::shuffle::Item> = ids.iter().map(|id| {
+            let t = self.lib.tracks.get(id);
+            let plays = self.lib.plays.get(id).copied().unwrap_or(0) as f64;
+            let favor = match o.favor.as_str() {
+                "liked" => if self.is_liked(id) { 1.0 } else { 0.0 },
+                "unplayed" => 1.0 / (1.0 + plays),
+                "top" => plays / max_plays,
+                _ => 0.0,
+            };
+            crate::shuffle::Item { artist: t.map_or("", |t| &t.artist), album: t.map_or("", |t| &t.album), title: t.map_or("", |t| &t.title), favor, recent: recent.contains(id.as_str()) }
+        }).collect();
+        crate::shuffle::order(&items, o, rng)
+    }
+
     pub fn is_liked(&self, id: &str) -> bool { self.lib.liked.iter().any(|x| x == id) }
 
     /// Like/unlike. New likes go to the top of "Liked".
@@ -679,6 +703,30 @@ mod sort_tests {
 
     fn tr(id: &str, title: &str, artist: &str, album: &str) -> Track {
         serde_json::from_value(serde_json::json!({ "id": id, "type": "local", "title": title, "artist": artist, "album": album })).unwrap()
+    }
+
+    #[test]
+    fn shuffle_settings() {
+        // an old library without shuffleOpts loads with the defaults; one option changes, the rest stay
+        let old: Settings = serde_json::from_value(serde_json::json!({ "shuffle": true })).unwrap();
+        assert_eq!(old.shuffle_opts, crate::shuffle::ShuffleOpts::default());
+        let mut s = Store { file: std::env::temp_dir().join(format!("wavy-shuf-{}.json", std::process::id())), lib: Library::default() };
+        s.patch_settings(&serde_json::json!({ "shuffleOpts": { "favor": "liked", "recentHours": 6 } }));
+        let o = &s.lib.settings.shuffle_opts;
+        assert_eq!((o.favor.as_str(), o.recent_hours, o.mode.as_str(), o.spread_albums), ("liked", 6, "smart", true));
+        // favor + recent come from likes and history
+        for t in [tr("a", "1", "A", ""), tr("b", "2", "B", ""), tr("c", "3", "C", "")] { s.lib.tracks.insert(t.id.clone(), t); }
+        s.lib.history.push(("a".into(), now_ms()));
+        s.lib.liked.push("c".into());
+        let ids: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
+        s.patch_settings(&serde_json::json!({ "shuffleOpts": { "favorStrength": 1.0 } }));
+        for seed in 0..20 {
+            let o = s.shuffle_order(&ids, &mut crate::shuffle::Rng::new(seed));
+            assert_eq!(o[2], 0, "recently played goes last");
+        }
+        let firsts = (0..200).filter(|&seed| s.shuffle_order(&ids, &mut crate::shuffle::Rng::new(seed))[0] == 2).count();
+        assert!(firsts > 140, "liked comes first more often: {firsts}");
+        let _ = std::fs::remove_file(&s.file);
     }
 
     #[test]
