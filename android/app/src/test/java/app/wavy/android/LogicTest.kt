@@ -6,6 +6,7 @@ import app.wavy.android.data.Shikimori
 import app.wavy.android.data.Store
 import app.wavy.android.data.Sync
 import app.wavy.android.data.Track
+import app.wavy.android.player.Shuffle
 import app.wavy.android.yt.Spotify
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -16,6 +17,26 @@ import org.junit.Test
 import java.nio.file.Files
 
 class LogicTest {
+    // mirrors core/src/shuffle.rs tests
+    @Test fun shuffleSpreadsArtists() {
+        val items = (0 until 30).map { listOf("A", "B", "C")[it % 3] to "" }
+        var near = 0
+        repeat(200) { s ->
+            val o = Shuffle.order(items, kotlin.random.Random(s))
+            assertEquals((0 until 30).toList(), o.sorted())
+            near += o.zipWithNext().count { (a, b) -> items[a].first == items[b].first }
+        }
+        assertTrue("too many neighbours: $near", near < 200 * 3)
+        val big = List(20) { "Big" to "" } + List(4) { "Small" to "" }
+        repeat(50) { s ->
+            val pos = Shuffle.order(big, kotlin.random.Random(s)).withIndex().filter { it.value >= 20 }.map { it.index }
+            assertTrue("$pos", pos.zipWithNext().all { (a, b) -> b - a >= 3 })
+        }
+        assertEquals("eve", Shuffle.artistKey("Eve feat. Ado"))
+        assertEquals("yoasobi", Shuffle.artistKey("YOASOBI, Ikura"))
+        assertTrue(Shuffle.order(emptyList()).isEmpty())
+    }
+
     @Test fun spotifyUrls() {
         assertEquals("playlist" to "37i9dQZF1DXcBWIGoYBM5M", Spotify.parseUrl("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=abc"))
         assertEquals("album" to "4aawyAB9vmqN3uQ7FjRGTy", Spotify.parseUrl("https://open.spotify.com/intl-ru/album/4aawyAB9vmqN3uQ7FjRGTy"))

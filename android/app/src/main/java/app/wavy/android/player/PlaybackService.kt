@@ -7,6 +7,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
@@ -14,6 +15,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import app.wavy.android.MainActivity
@@ -33,6 +35,19 @@ class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var bubble: FloatingBubble? = null
     private var errorsInRow = 0
+
+    private var shuffledFor: List<String> = emptyList()
+
+    /** Replaces ExoPlayer's plain random order with the artist-spreading one; the current song goes first. */
+    private fun smartShuffle(player: ExoPlayer) {
+        val ids = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
+        if (ids == shuffledFor || ids.isEmpty()) return // our own setShuffleOrder also reports a playlist change
+        shuffledFor = ids
+        val items = ids.map { id -> Store.track(id)?.let { it.artist to it.album } ?: ("" to "") }
+        val cur = player.currentMediaItemIndex
+        val order = listOf(cur) + Shuffle.order(items).filter { it != cur }
+        player.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order.toIntArray(), System.currentTimeMillis()))
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -67,6 +82,10 @@ class PlaybackService : MediaSessionService() {
             }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) errorsInRow = 0 }
             override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying) errorsInRow = 0 }
+            override fun onShuffleModeEnabledChanged(on: Boolean) { shuffledFor = emptyList(); if (on) smartShuffle(player) }
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED && player.shuffleModeEnabled) smartShuffle(player)
+            }
         })
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         session = MediaSession.Builder(this, player)

@@ -582,7 +582,7 @@ impl App {
         let shuffle = self.settings().shuffle;
         if force_shuffle || shuffle {
             let first = if force_shuffle && start == 0 { None } else { Some(q.remove(start)) };
-            shuffle_vec(&mut q);
+            self.smart_shuffle(&mut q);
             if let Some(f) = first { q.insert(0, f); }
             start = 0;
             if force_shuffle && !shuffle { self.store.lock().unwrap().patch_settings(&json!({"shuffle": true})); }
@@ -590,6 +590,17 @@ impl App {
         self.queue = q;
         self.qi = start;
         self.load_current(ctx);
+    }
+
+    /// Spotify-like shuffle: songs of one artist (and one album) are spread over the queue.
+    fn smart_shuffle(&self, ids: &mut Vec<String>) {
+        let tracks: Vec<(String, String)> = {
+            let s = self.store.lock().unwrap();
+            ids.iter().map(|id| s.lib.tracks.get(id).map(|t| (t.artist.clone(), t.album.clone())).unwrap_or_default()).collect()
+        };
+        let items: Vec<(&str, &str)> = tracks.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        let order = wavy_core::shuffle::order(&items, &mut wavy_core::shuffle::Rng::seeded());
+        *ids = order.into_iter().map(|i| std::mem::take(&mut ids[i])).collect();
     }
 
     fn load_current(&mut self, ctx: &egui::Context) {
@@ -855,7 +866,7 @@ impl App {
             Act::Shuffle => {
                 let v = !self.settings().shuffle;
                 self.store.lock().unwrap().patch_settings(&json!({"shuffle": v}));
-                if v && self.qi + 1 < self.queue.len() { let mut rest = self.queue.split_off(self.qi + 1); shuffle_vec(&mut rest); self.queue.extend(rest); }
+                if v && self.qi + 1 < self.queue.len() { let mut rest = self.queue.split_off(self.qi + 1); self.smart_shuffle(&mut rest); self.queue.extend(rest); }
             }
             Act::Repeat => {
                 let r = match self.settings().repeat.as_str() { "off" => "all", "all" => "one", _ => "off" };
@@ -5295,14 +5306,6 @@ fn drop_hint(ctx: &egui::Context) {
 fn ellipsize(s: &str, width: f32, size: f32) -> String {
     let max = (width / (size * 0.52)).max(3.0) as usize;
     if s.chars().count() <= max { s.to_string() } else { s.chars().take(max - 1).collect::<String>() + "…" }
-}
-
-fn shuffle_vec<T>(v: &mut [T]) {
-    let mut seed = wavy_core::now_ms() ^ 0x9E37_79B9_7F4A_7C15;
-    for i in (1..v.len()).rev() {
-        seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17;
-        v.swap(i, (seed % (i as u64 + 1)) as usize);
-    }
 }
 
 fn semi() -> egui::FontFamily { egui::FontFamily::Name("semi".into()) }

@@ -104,6 +104,7 @@ A separate Kotlin implementation with no shared code. Several algorithms are del
 | `data/Store.kt` `smart()` | `store.rs` | smart playlists |
 | `data/Store.kt` `albums()` | `store.rs` `albums()` | albums from the library's tracks |
 | `data/Sync.kt` | `sync.rs` | `wavy-export.json` format |
+| `player/Shuffle.kt` | `shuffle.rs` | Spotify-like shuffle (artists and albums spread over the queue) |
 
 - **Shared test cases.** `testdata/parity/*.json` holds input → expected output for these algorithms. Both `core/tests/parity.rs` and `ParityLogicTest.kt` read them, so a change on one side that the other lacks fails a test. When you change one of these algorithms, update the JSON and both implementations.
 - **Formats.** `Track` JSON fields match between platforms (camelCase; `type` is one of the track kinds above). Android plays `radio` through a `wavyradio://` address resolved in `player/Media.kt` (never cached); `subsonic` tracks aren't synced to it.

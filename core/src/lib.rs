@@ -20,6 +20,7 @@ pub mod media;
 pub mod overlay;
 pub mod shazam;
 pub mod shikimori;
+pub mod shuffle;
 pub mod spotify;
 pub mod stream;
 pub mod sync;
