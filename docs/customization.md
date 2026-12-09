@@ -4,6 +4,10 @@ Everything in Wavy that can be changed, in one place. On the PC, open **Settings
 of the sidebar (or `Ctrl+K` → "Settings"). On the phone, it's the **Settings** tab. Changes apply
 right away and are saved on their own.
 
+This guide is also inside the app. PC: **Help** at the bottom of the sidebar, `F1`, or "All
+settings explained" in Settings. Phone: Settings → "All settings explained". It's in the app's
+language.
+
 Each section below says where it applies: **PC**, **phone**, or both. The PC and the phone keep
 their settings separately (syncing moves playlists and tracks, not settings).
 
@@ -18,7 +22,7 @@ Contents:
 
 ## Language
 
-**PC, phone.** Russian or English, at the very top of Settings. It switches instantly, without a
+**PC, phone.** English (the default for new installs) or Russian, at the very top of Settings. It switches instantly, without a
 restart. On the PC the tray menu follows after a restart.
 
 ## Theme
@@ -33,11 +37,11 @@ restart. On the PC the tray menu follows after a restart.
 
 ## Look
 
-**PC; the phone has the options marked "phone too".** New in this version.
+**PC; the phone has the options marked "phone too".**
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| **Interface size** | 100% | Scales the whole interface from 80% to 160%: text, buttons, covers. Handy on a 4K screen or a small laptop. *Phone too.* |
+| **Interface size** | 100% | Scales the whole interface from 80% to 160%: text, buttons, covers. Handy on a 4K screen or a small laptop. On the PC `Ctrl+plus` and `Ctrl+minus` change it in 10% steps and `Ctrl+0` brings back 100%. *Phone too.* |
 | **Compact track list** | Off | Lower rows with smaller covers, so more songs fit on screen. *Phone too.* |
 | **Show in lists: covers / numbers / album / duration** | All on | Turn off the columns you don't need. With numbers off, the playing song still gets its icon. *Phone too, except album* (the phone has no album column). |
 | **In the sidebar** | All shown | Untick sections you never use: Albums, Liked, Recap, Search, For you, Anime, Smart playlists. Library, playlists and Settings always stay. *Phone:* the Anime and Search tabs can be hidden. |
@@ -50,7 +54,7 @@ restart. On the PC the tray menu follows after a restart.
 
 ## Behavior
 
-**PC; the phone has the options marked "phone too".** New in this version.
+**PC; the phone has the options marked "phone too".**
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -65,7 +69,7 @@ restart. On the PC the tray menu follows after a restart.
 
 **PC, phone.** How shuffle mixes songs: smart (like Spotify) or plain random, spreading artists
 and albums, randomness, liked or rarely played songs first, recently played last, a new order on
-repeat, where added songs go. It has its own guide: [shuffle.md](shuffle.md).
+repeat, where added songs go. It has its own guide: [Shuffle](shuffle.md).
 
 ## Sound
 
@@ -90,7 +94,8 @@ the current song.
 - **Keys in the window:** Space pause · ←/→ seek (step: [Behavior](#behavior)) ·
   Ctrl+←/→ previous/next song · ↑/↓ volume (step: [Behavior](#behavior)) · M mute · L like ·
   Q queue · T lyrics · S shuffle · R repeat · Ctrl+F search · Ctrl+K command palette ·
-  Ctrl+Z undo a delete. These are fixed.
+  Ctrl+Z undo a delete · Ctrl+plus/minus/0 interface size ([Look](#look)) · F1 this guide.
+  These are fixed.
 - **Global hotkeys** (Settings → Convenience) work everywhere, also in games: play/pause, next,
   previous, louder, quieter, like the current song, skip an anime opening (+85 s), mini player,
   overlay over games, lock/move the overlay. Click a combination and press a
@@ -197,7 +202,7 @@ Songs you delete aren't added back.
 ## Addons
 
 **PC.** Small programs that extend Wavy. Turn each on or off, see its log, restart it. Writing
-your own: [addons.md](addons.md).
+your own: [Addons API](addons.md).
 
 ## Backups
 
@@ -233,4 +238,4 @@ Field names, for editing the file by hand (Wavy must be closed):
 | | `singleClickPlay` | true / false |
 | | `resumeOnStart` | `paused`, `play`, `off` |
 | | `countPlayAfter` | 5–240 (seconds) |
-| `shuffleOpts` | see [shuffle.md](shuffle.md#where-its-stored) | |
+| `shuffleOpts` | see [Shuffle → Where it's stored](shuffle.md#where-its-stored) | |

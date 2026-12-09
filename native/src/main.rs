@@ -20,6 +20,7 @@ mod viz;
 mod foryou;
 mod albums;
 mod prefs;
+mod docs;
 use theme::p as th;
 
 use eframe::egui::{self, Align, Align2, Color32, ColorImage, CornerRadius, FontId, Id, Layout, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, TextureOptions, Vec2};
@@ -48,7 +49,7 @@ fn openings() -> &'static str { l!("Опенинги", "Openings") }
 enum Sleep { At(Instant), EndOfTrack }
 
 #[derive(Clone, PartialEq)]
-enum View { Library, Albums, Album(String), Liked, Stats, Playlist(String), Search, ForYou, Anime, AnimeTitle(String), Smart(String) }
+enum View { Library, Albums, Album(String), Liked, Stats, Playlist(String), Search, ForYou, Anime, AnimeTitle(String), Smart(String), Docs(String) }
 
 #[derive(Clone)]
 enum ShazamState { Listening, Found(Found), NotFound, Error(String), Adding }
@@ -172,7 +173,7 @@ enum Act {
     WatchAdd, WatchRemove(String), WatchScan,
     /// own music server: open the import dialog; import a playlist (false) or album (true) by id
     SubsonicOpen, SubsonicImport(String, bool),
-    View(View), ImportFiles, ImportFolder, ImportPaths(Vec<PathBuf>, Option<String>), ImportUrl(String, Option<String>),
+    View(View), /** open a guide: "shuffle.md#heading" (docs.rs) */ Docs(String), ImportFiles, ImportFolder, ImportPaths(Vec<PathBuf>, Option<String>), ImportUrl(String, Option<String>),
     Search(String), AddTracks(Vec<Track>), PlayNext(Vec<String>), Enqueue(Vec<String>),
     AddTo(String, Vec<String>), RemoveFrom(String, Vec<String>), RemoveTracks(Vec<String>),
     CreatePlaylist(String, Vec<String>), Rename(String, String), DeletePlaylist(String), Sync(String),
@@ -329,6 +330,8 @@ struct App {
     themes_busy: Option<String>,
     /// command palette (Ctrl+K): query and selected row
     palette: Option<(String, usize)>,
+    /// Help: the heading to scroll to once the guide is shown
+    docs_anchor: Option<String>,
     /// open the "Sound" window (from the command palette)
     sound_open: bool,
     /// YouTube Music account: connected or not (and the error if not)
@@ -403,6 +406,7 @@ impl App {
         theme::set(&store.lib.settings.theme, &store.lib.settings.accent);
         wavy_core::subsonic::set_current(Some(store.lib.settings.subsonic.clone()));
         style(&ctx);
+        ctx.options_mut(|o| o.zoom_with_keyboard = false); // handled by zoom_keys (it saves the size)
         let yt_cookies = store.lib.settings.yt_cookies.clone();
         let (tx, rx) = channel();
         let (sr_tx, sr_rx) = channel();
@@ -456,7 +460,7 @@ impl App {
             show_video: false, fullscreen: false, video: None, video_loading: None, video_dl: None, video_error: None, upd: None, upd_checked: None, started: Instant::now(), pre_fullscreen: None, restore_window: None,
             _hotkeys: hotkeys, hk_rx, hk_keys, hk_capture: None,
             media_info: None, audio_sel: 0, sub_sel: None, watched_mark: None,
-            ff, reload_after_ff: false, exporting: false, cut_retries: None, counted: None, drag_ids: None, drop_at: None, hover_row: None, drag_queue: None, muted_vol: 0.0, focus_filter: false, quitting: false, sleep: None, radio: Vec::new(), show_lyrics: false, lyrics: None, lyrics_line: None, stats_period: 0, skips: None, auto_skipped: HashSet::new(), next_ep: None, stay_ep: None, shiki_code: String::new(), twitch: None, sr_tx, sr_rx, skip_vote: Default::default(), remote: { let (t, r) = channel(); (Default::default(), Default::default(), t, r) }, reward_bind: false, themes_busy: None, palette: None, sound_open: false, acc: AccState::Off, google_login: None, wave_on: false, wave_busy: false, foryou: Default::default(), lfm_np: None, lfm_done: None, lfm_started: 0, lfm_token: None, twitch_device: None, sr_last: Default::default(), sr_by: HashMap::new(), cache_size: None, cache_trimmed: Instant::now() - Duration::from_secs(3600), cache_counting: false, wifi: None, xfaded: None, tray: None, instance: None, cjk_loaded: false, cjk_check: Instant::now() - Duration::from_secs(60), api_rx, addon_list: Vec::new(), addon_run: Default::default(), api_token, api_pushed: Instant::now(), devices: None, undo: None, watch_checked: Instant::now() - Duration::from_secs(290), watch_busy: Default::default(), station: None, radio_retry: None, lb_input: String::new(), lb_busy: false, spectrum: viz::Spectrum::new(32), al_input: String::new(), al_busy: false, sub_form: Default::default(), romaji: None, bg_tex: None,
+            ff, reload_after_ff: false, exporting: false, cut_retries: None, counted: None, drag_ids: None, drop_at: None, hover_row: None, drag_queue: None, muted_vol: 0.0, focus_filter: false, quitting: false, sleep: None, radio: Vec::new(), show_lyrics: false, lyrics: None, lyrics_line: None, stats_period: 0, skips: None, auto_skipped: HashSet::new(), next_ep: None, stay_ep: None, shiki_code: String::new(), twitch: None, sr_tx, sr_rx, skip_vote: Default::default(), remote: { let (t, r) = channel(); (Default::default(), Default::default(), t, r) }, reward_bind: false, themes_busy: None, palette: None, docs_anchor: None, sound_open: false, acc: AccState::Off, google_login: None, wave_on: false, wave_busy: false, foryou: Default::default(), lfm_np: None, lfm_done: None, lfm_started: 0, lfm_token: None, twitch_device: None, sr_last: Default::default(), sr_by: HashMap::new(), cache_size: None, cache_trimmed: Instant::now() - Duration::from_secs(3600), cache_counting: false, wifi: None, xfaded: None, tray: None, instance: None, cjk_loaded: false, cjk_check: Instant::now() - Duration::from_secs(60), api_rx, addon_list: Vec::new(), addon_run: Default::default(), api_token, api_pushed: Instant::now(), devices: None, undo: None, watch_checked: Instant::now() - Duration::from_secs(290), watch_busy: Default::default(), station: None, radio_retry: None, lb_input: String::new(), lb_busy: false, spectrum: viz::Spectrum::new(32), al_input: String::new(), al_busy: false, sub_form: Default::default(), romaji: None, bg_tex: None,
         };
         app.fix_episode_numbers();
         if s.yt_account && !s.yt_cookies.is_empty() { app.connect_account(&cc.egui_ctx); }
@@ -565,7 +569,7 @@ impl App {
             View::Liked => s.lib.liked.iter().filter(|t| s.lib.tracks.contains_key(*t)).cloned().collect(),
             View::Playlist(id) => s.lib.playlists.iter().find(|p| &p.id == id).map(|p| p.track_ids.iter().filter(|t| s.lib.tracks.contains_key(*t)).cloned().collect()).unwrap_or_default(),
             View::Search => return self.results.iter().map(|t| t.id.clone()).collect(),
-            View::Anime | View::AnimeTitle(_) | View::Stats | View::ForYou | View::Albums => return vec![],
+            View::Anime | View::AnimeTitle(_) | View::Stats | View::ForYou | View::Albums | View::Docs(_) => return vec![],
             // album order (track numbers), only filtered
             View::Album(key) => {
                 let q = self.filter.trim().to_lowercase();
@@ -909,6 +913,11 @@ impl App {
             Act::Repeat => {
                 let r = match self.settings().repeat.as_str() { "off" => "all", "all" => "one", _ => "off" };
                 self.store.lock().unwrap().patch_settings(&json!({"repeat": r}));
+            }
+            Act::Docs(target) => {
+                let cur = if let View::Docs(p) = &self.view { p.clone() } else { "customization".into() };
+                let (page, anchor) = docs::resolve(&target, &cur);
+                self.view = View::Docs(page); self.docs_anchor = anchor; self.modal = None; self.show_video = false;
             }
             Act::View(v) => {
                 let fy = v == View::ForYou;
@@ -2195,9 +2204,12 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.tick(&ctx);
         let look = self.settings().look;
-        let zoom = look.ui_scale.clamp(0.8, 1.6);
-        if (ctx.zoom_factor() - zoom).abs() > 0.001 { ctx.options_mut(|o| o.zoom_with_keyboard = false); ctx.set_zoom_factor(zoom); }
         let mut acts = Vec::new();
+        // Ctrl+plus/minus/0 change Settings → Look → Interface size, so the key and the slider agree
+        // and the size is remembered (egui's own keyboard zoom is off, see App::new)
+        let zoom = look.ui_scale.clamp(0.8, 1.6);
+        if let Some(z) = zoom_keys(&ctx, zoom) { acts.push(Act::Settings(json!({"look": {"uiScale": z}}))); }
+        if (ctx.zoom_factor() - zoom).abs() > 0.001 { ctx.set_zoom_factor(zoom); }
         let cmds: Vec<instance::Cmd> = self.instance.as_ref().map(|rx| rx.try_iter().collect()).unwrap_or_default();
         for c in cmds {
             match c {
@@ -2272,6 +2284,7 @@ impl App {
         let (step, vstep) = (b.seek_step.clamp(1.0, 60.0) as f64, b.volume_step.clamp(1.0, 25.0) / 100.0);
         ctx.input(|i| {
             if i.key_pressed(egui::Key::Space) { acts.push(Act::TogglePlay); }
+            if i.key_pressed(egui::Key::F1) { acts.push(Act::Docs("customization.md".into())); }
             if i.modifiers.ctrl && i.key_pressed(egui::Key::ArrowRight) { acts.push(Act::Next); }
             else if i.key_pressed(egui::Key::ArrowRight) { acts.push(Act::Seek(self.audio.position() + step)); }
             if i.modifiers.ctrl && i.key_pressed(egui::Key::ArrowLeft) { acts.push(Act::Prev); }
@@ -2336,7 +2349,7 @@ impl App {
             });
         });
         let pls = self.store.lock().unwrap().lib.playlists.clone();
-        let foot = 92.0;
+        let foot = 132.0;
         egui::ScrollArea::vertical().max_height(ui.available_height() - foot).auto_shrink([false, true]).show(ui, |ui| {
             if pls.is_empty() { ui.label(RichText::new(l!("Пока пусто", "Nothing here yet")).color(th().muted)); }
             let mut folders: Vec<String> = pls.iter().filter_map(|p| p.folder.clone()).collect();
@@ -2361,6 +2374,7 @@ impl App {
             for p in pls.iter().filter(|p| p.folder.is_none()) { item(ui, p, acts, &self.view); }
         });
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+            if nav(ui, l!("\u{E3E8}  Справка", "\u{E3E8}  Help"), matches!(self.view, View::Docs(_)), None).on_hover_text(l!("Описание всех настроек (F1)", "Every setting explained (F1)")).clicked() { acts.push(Act::Docs("customization.md".into())); }
             let d = if self.discord_status.connected { "\u{E61A}" } else { "" };
             if nav(ui, &lf!("\u{E272}  Настройки  {d}", "\u{E272}  Settings  {d}"), false, None).clicked() {
                 let s = self.settings();
@@ -2389,6 +2403,7 @@ impl App {
                 View::Search => ("YOUTUBE", l!("Поиск", "Search").to_string(), None),
                 View::ForYou => ("YOUTUBE MUSIC", l!("Для тебя", "For you").to_string(), None),
                 View::Anime | View::AnimeTitle(_) => (l!("АНИМЕ", "ANIME"), l!("Аниме", "Anime").to_string(), None),
+                View::Docs(_) => ("WAVY", l!("Справка", "Help").to_string(), None),
                 View::Playlist(id) => {
                     let p = s.lib.playlists.iter().find(|p| &p.id == id).cloned();
                     (if p.as_ref().is_some_and(|p| p.is_remote()) { l!("ПЛЕЙЛИСТ · ИМПОРТ", "PLAYLIST · IMPORT") } else { l!("ПЛЕЙЛИСТ", "PLAYLIST") }, p.as_ref().map(|p| p.name.clone()).unwrap_or_default(), p)
@@ -2481,6 +2496,7 @@ impl App {
             View::ForYou => return self.foryou_page(ui, acts),
             View::Albums => return self.albums_grid(ui, acts),
             View::AnimeTitle(id) => return self.anime_page(ui, &id, acts),
+            View::Docs(p) => return self.docs_page(ui, &p, acts),
             _ => {}
         }
         let ids = self.list_ids();
@@ -3259,6 +3275,8 @@ impl App {
         add("\u{E5A4}", wavy_core::i18n::tr("Предыдущий трек"), "Ctrl+←", "prev назад", Cmd::Act(Act::Prev));
         if !self.queue.is_empty() { add("\u{E6AA}", l!("Сохранить очередь как плейлист", "Save the queue as a playlist"), "", "queue playlist save очередь плейлист сохранить", Cmd::Act(self.save_queue_act())); }
         add("\u{E422}", l!("Перемешать", "Shuffle"), "S", "shuffle", Cmd::Act(Act::Shuffle));
+        add("\u{E3E8}", l!("Справка: все настройки", "Help: every setting"), "F1", "help docs guide справка помощь описание настройки", Cmd::Act(Act::Docs("customization.md".into())));
+        add("\u{E3E8}", l!("Справка: перемешивание", "Help: shuffle"), "", "help docs shuffle справка перемешивание", Cmd::Act(Act::Docs("shuffle.md".into())));
         add("\u{E40E}", l!("Повтор", "Repeat"), "R", "repeat", Cmd::Act(Act::Repeat));
         add("\u{E1D8}", l!("Звук: эквалайзер, скорость, кроссфейд", "Sound: equalizer, speed, crossfade"), "", "eq эквалайзер nightcore скорость громкость нормализация", Cmd::Sound);
         add("\u{E8F4}", l!("Текст песни", "Lyrics"), "T", "lyrics слова", Cmd::Lyrics);
@@ -4279,7 +4297,7 @@ impl App {
                         section(ui, "Язык · Language");
                         ui.horizontal(|ui| {
                             for (code, name) in wavy_core::i18n::LANGS {
-                                if ui.selectable_label(s.lang == *code || (s.lang.is_empty() && *code == "ru"), *name).clicked() && s.lang != *code { acts.push(Act::Settings(json!({"lang": code}))); }
+                                if ui.selectable_label(s.lang == *code || (s.lang.is_empty() && *code == "en"), *name).clicked() && s.lang != *code { acts.push(Act::Settings(json!({"lang": code}))); }
                             }
                         });
                         section(ui, l!("Тема", "Theme"));
@@ -5388,6 +5406,20 @@ fn drop_hint(ctx: &egui::Context) {
 fn ellipsize(s: &str, width: f32, size: f32) -> String {
     let max = (width / (size * 0.52)).max(3.0) as usize;
     if s.chars().count() <= max { s.to_string() } else { s.chars().take(max - 1).collect::<String>() + "…" }
+}
+
+/// Ctrl+plus / Ctrl+= / Ctrl+minus / Ctrl+0: the new interface size (10% steps, 80–160%), or None.
+fn zoom_keys(ctx: &egui::Context, cur: f32) -> Option<f32> {
+    use egui::gui_zoom::kb_shortcuts::*;
+    let step = ctx.input_mut(|i| {
+        if i.consume_shortcut(&ZOOM_RESET) { Some(0.0) }
+        else if i.consume_shortcut(&ZOOM_IN) || i.consume_shortcut(&ZOOM_IN_SECONDARY) { Some(0.1) }
+        else if i.consume_shortcut(&ZOOM_OUT) { Some(-0.1) }
+        else { None }
+    })?;
+    let z = if step == 0.0 { 1.0 } else { ((cur + step) * 10.0).round() / 10.0 };
+    let z = z.clamp(0.8, 1.6);
+    (z != cur).then_some(z)
 }
 
 fn semi() -> egui::FontFamily { egui::FontFamily::Name("semi".into()) }

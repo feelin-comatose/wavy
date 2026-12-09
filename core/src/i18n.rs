@@ -1,4 +1,4 @@
-//! Interface language: Russian (default) or English.
+//! Interface language: English (default for new installs, `Settings::lang`) or Russian.
 //! Translations live in the code next to the Russian text: `l!("Настройки", "Settings")`,
 //! and for strings with arguments `lf!("Добавлено {n}", "Added {n}")` (like `format!`).
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -8,11 +8,12 @@ static EN: AtomicBool = AtomicBool::new(false);
 /// English is on.
 pub fn en() -> bool { EN.load(Ordering::Relaxed) }
 
-/// "en" is English, anything else is Russian.
-pub fn set(lang: &str) { EN.store(lang == "en", Ordering::Relaxed); }
+/// "ru" is Russian, anything else (including an empty setting) is English.
+/// Before `set` runs (unit tests) the language is Russian, so tests can assert Russian text.
+pub fn set(lang: &str) { EN.store(lang != "ru", Ordering::Relaxed); }
 
 /// Languages offered in settings: (code, name).
-pub const LANGS: &[(&str, &str)] = &[("ru", "Русский"), ("en", "English")];
+pub const LANGS: &[(&str, &str)] = &[("en", "English"), ("ru", "Русский")];
 
 /// String in the current language.
 #[macro_export]

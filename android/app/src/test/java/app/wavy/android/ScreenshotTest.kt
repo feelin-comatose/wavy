@@ -70,7 +70,7 @@ class ScreenshotTest {
     }
 
     // themes: the palette is global, so put it back for the other tests
-    @After fun reset() { Themes.set("dark", ""); app.wavy.android.data.Lang.set("ru") }
+    @After fun reset() { Themes.set("dark", ""); app.wavy.android.data.Lang.set("en") }
     /** English screenshots for the README (screenshots/android.png). */
     private fun readme(theme: String, name: String, content: @Composable () -> Unit) { Store.settings { it.copy(lang = "en") }; themed(theme, "en-$name", content) }
     @Test fun readmeLibrary() = readme("dark", "library") { Column { Box(Modifier.weight(1f)) { LibraryScreen({}, {}, {}) }; MiniPlayer {} } }

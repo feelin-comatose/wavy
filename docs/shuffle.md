@@ -2,9 +2,9 @@
 
 Wavy's shuffle is not a plain coin toss by default. Like Spotify's, it spreads each artist's
 songs across the whole queue, so you don't get three songs by one artist in a row. Everything
-about it can be changed in **Settings → Shuffle** (desktop) or **Settings → Shuffle** (phone).
-The desktop and phone apps have the same options, except one ("Turning shuffle off restores the
-order") that only the desktop needs.
+about it can be changed in **Settings → Shuffle**, on the PC and on the phone. Both have the same
+options, except one ("Turning shuffle off restores the order") that only the PC needs. All other
+settings are described in the [settings guide](customization.md).
 
 Shuffle itself is turned on and off as before: the shuffle button in the player, the `S` key, or
 the "Shuffle" button on a playlist, album or the library. The settings below only change *how*

@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Wavy is a music and anime player. There is a desktop app (Rust, egui; Windows primary, Linux works) and an Android app (Kotlin, Jetpack Compose, Media3). Code comments and commit messages are in English (so the project is easy to fork). The default UI language is Russian; every user-visible string also has an English translation (see "Translations").
+Wavy is a music and anime player. There is a desktop app (Rust, egui; Windows primary, Linux works) and an Android app (Kotlin, Jetpack Compose, Media3). Code comments and commit messages are in English (so the project is easy to fork). The default UI language is English (new installs; existing ones keep their saved `lang`); every user-visible string exists in English and Russian (see "Translations").
 
 ## Commands
 
@@ -88,8 +88,12 @@ Every push to `main` runs `.github/workflows/release.yml`. It runs `wavy-core` t
   - `lf!("ру {x}", "en {x}", args…)` works like `format!`.
   - Both macros are exported from `core/src/i18n.rs` and available everywhere in `native` through `#[macro_use] extern crate wavy_core`.
   - Strings inside `const` tables (EQ presets, hotkey labels, smart playlists) stay Russian and go through `wavy_core::i18n::tr()` at display time; add new ones to its match.
-  - The language is a global flag set from `settings.lang`. Avoid switching it in tests, which run in parallel and assert Russian text.
-- **Kotlin:** `L("ру", "en")` in `data/Lang.kt` (a Compose state, so the UI recomposes on change).
+  - The language is a global flag set from `settings.lang` (`i18n::set`: "ru" is Russian, anything else English). Until `set` runs the flag is Russian, so unit tests can assert Russian text; avoid switching it in tests, which run in parallel.
+- **Kotlin:** `L("ру", "en")` in `data/Lang.kt` (a Compose state, so the UI recomposes on change; English until settings load).
+
+## In-app help
+
+`docs/customization.md` and `docs/shuffle.md` (each with a Russian twin `*.ru.md`) and `docs/addons.md` (English only) are shown inside both apps in the interface language: desktop `native/src/docs.rs` (Help in the sidebar, F1) through `core/src/markdown.rs`; Android `ui/DocsScreen.kt` through `data/Markdown.kt` (the `docs/` folder is bundled as assets). Keep each English guide and its Russian twin in sync, and keep links between guides as relative file links with GitHub-style `#anchors`: tests in both apps check that every link resolves. The two Markdown readers mirror each other (`MarkdownLogicTest`); they handle only what the guides use, so check a guide in the app after adding new Markdown syntax.
 - Log messages (`wavy_core::log`) stay Russian only.
 
 ## Android app

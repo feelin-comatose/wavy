@@ -35,8 +35,6 @@ fn reset_link(ui: &mut egui::Ui, acts: &mut Vec<Act>, group: &str, differs: bool
     if differs && ui.link(l!("сбросить раздел", "reset this section")).clicked() { acts.push(Act::Settings(json!({ group: default }))); }
 }
 
-const DOCS: &str = "https://github.com/feelin-comatose/wavy/blob/main/docs/customization.md";
-
 impl App {
     pub(crate) fn look_settings_ui(&self, ui: &mut egui::Ui, s: &wavy_core::store::Settings, acts: &mut Vec<Act>) {
         let o = &s.look;
@@ -71,7 +69,7 @@ impl App {
         check(ui, acts, l!("В плеере — сколько осталось («-2:31») вместо длины (или клик по времени)", "Player shows the time left (“-2:31”) instead of the length (or click the time)"), "look", "remainingTime", o.remaining_time);
         slider(ui, acts, l!("Размер текста песен", "Lyrics text size"), "look", "lyricsSize", o.lyrics_size, 12.0..=28.0, 1.0, |v| format!("{v:.0}"));
         ui.horizontal(|ui| {
-            if ui.link(l!("Все настройки — описание", "All settings explained")).clicked() { acts.push(Act::OpenUrl(DOCS.into())); }
+            if ui.link(l!("Все настройки — описание", "All settings explained")).clicked() { acts.push(Act::Docs("customization.md".into())); }
             let d = wavy_core::store::Look::default();
             reset_link(ui, acts, "look", *o != d, serde_json::to_value(d).unwrap_or_default());
         });
@@ -157,7 +155,7 @@ impl App {
         });
         hint(ui, l!("«Играть далее» всегда играет следующим.", "“Play next” always plays next."));
         ui.horizontal(|ui| {
-            if ui.link(l!("Как это работает", "How it works")).clicked() { acts.push(Act::OpenUrl(format!("https://github.com/{}/blob/main/docs/shuffle.md", update::REPO))); }
+            if ui.link(l!("Как это работает", "How it works")).clicked() { acts.push(Act::Docs("shuffle.md".into())); }
             if *o != wavy_core::shuffle::ShuffleOpts::default() && ui.link(l!("сбросить", "reset")).clicked() {
                 // settings merge, so reset writes every default explicitly
                 acts.push(Act::Settings(json!({ "shuffleOpts": serde_json::to_value(wavy_core::shuffle::ShuffleOpts::default()).unwrap() })));

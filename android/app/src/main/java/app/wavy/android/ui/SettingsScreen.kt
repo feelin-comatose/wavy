@@ -46,7 +46,6 @@ import app.wavy.android.data.Store
 import app.wavy.android.data.ShuffleOpts
 import app.wavy.android.data.Look
 import app.wavy.android.data.Behavior
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -71,12 +70,13 @@ fun SettingsScreen(
     val lib by Store.lib.collectAsState()
     val s = lib.settings
     val upd by AppState.update.collectAsState()
+    if (AppState.docs.value != null) { DocsScreen(); return }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Header(L("Настройки", "Settings"))
 
         Section("Язык · Language") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("ru" to "Русский", "en" to "English").forEach { (code, name) ->
+                listOf("en" to "English", "ru" to "Русский").forEach { (code, name) ->
                     Pill(name, primary = s.lang == code) { Store.settings { it.copy(lang = code) } }
                 }
             }
@@ -224,7 +224,6 @@ private fun Swatch(color: androidx.compose.ui.graphics.Color, selected: Boolean,
 @Composable
 private fun ShuffleSection(o: ShuffleOpts) {
     fun set(f: (ShuffleOpts) -> ShuffleOpts) = Store.settings { it.copy(shuffleOpts = f(it.shuffleOpts)) }
-    val uri = LocalUriHandler.current
     val sliderColors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent)
     @Composable fun Toggle(on: Boolean, text: String, enabled: Boolean = true, onChange: (Boolean) -> Unit) =
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -269,14 +268,12 @@ private fun ShuffleSection(o: ShuffleOpts) {
         }
         Hint(L("«Играть далее» всегда играет следующим.", "“Play next” always plays next."))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill(L("Как это работает", "How it works")) { uri.openUri("https://github.com/feelin-comatose/wavy/blob/main/docs/shuffle.md") }
+            Pill(L("Как это работает", "How it works")) { AppState.docs.value = "shuffle.md" }
             // restoreOrder is the desktop's: keep it when resetting
             if (o != ShuffleOpts(restoreOrder = o.restoreOrder)) Pill(L("Сбросить", "Reset")) { set { ShuffleOpts(restoreOrder = it.restoreOrder) } }
         }
     }
 }
-
-private const val DOCS = "https://github.com/feelin-comatose/wavy/blob/main/docs/customization.md"
 
 @Composable
 private fun SwitchRow(on: Boolean, text: String, onChange: (Boolean) -> Unit) =
@@ -297,7 +294,6 @@ private fun SliderRow(title: String, v: Float, range: ClosedFloatingPointRange<F
 @Composable
 private fun LookSection(o: Look) {
     fun set(f: (Look) -> Look) = Store.settings { it.copy(look = f(it.look)) }
-    val uri = LocalUriHandler.current
     Section(L("Внешний вид", "Look")) {
         SliderRow(L("Размер интерфейса: ${(o.uiScale * 100).toInt()}%", "Interface size: ${(o.uiScale * 100).toInt()}%"), o.uiScale, 0.8f..1.6f, 0.05f) { v -> set { it.copy(uiScale = v) } }
         SwitchRow(o.compactRows, L("Компактный список треков", "Compact track list")) { v -> set { it.copy(compactRows = v) } }
@@ -314,7 +310,7 @@ private fun LookSection(o: Look) {
         SwitchRow(o.remainingTime, L("В плеере — сколько осталось вместо длины", "Player shows the time left instead of the length")) { v -> set { it.copy(remainingTime = v) } }
         SliderRow(L("Размер текста песен: ${o.lyricsSize.toInt()}", "Lyrics text size: ${o.lyricsSize.toInt()}"), o.lyricsSize, 12f..28f, 1f) { v -> set { it.copy(lyricsSize = v) } }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill(L("Все настройки — описание", "All settings explained")) { uri.openUri(DOCS) }
+            Pill(L("Все настройки — описание", "All settings explained")) { AppState.docs.value = "customization.md" }
             // the desktop-only fields are kept on reset
             val def = Look(showAlbum = o.showAlbum, sidebarWidth = o.sidebarWidth, hiddenNav = o.hiddenNav.filter { it != "anime" && it != "search" })
             if (o != def) Pill(L("Сбросить", "Reset")) { set { def } }

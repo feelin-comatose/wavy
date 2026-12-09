@@ -16,6 +16,7 @@ pub mod local;
 pub mod lastfm;
 pub mod listenbrainz;
 pub mod lyrics;
+pub mod markdown;
 pub mod media;
 pub mod overlay;
 pub mod shazam;

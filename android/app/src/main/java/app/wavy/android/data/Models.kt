@@ -57,7 +57,7 @@ data class Settings(
     val syncAddr: String = "",
     val syncPin: String = "",
     /** interface language: "ru" or "en" */
-    val lang: String = "ru",
+    val lang: String = "en",
     /** interface theme id (ui/Theme.kt): dark, amoled, light, ocean, sakura, forest, amber, twilight, neon, shrine, mecha, pastel */
     val theme: String = "dark",
     /** custom accent "#rrggbb" on top of the theme; "" — the theme's own */

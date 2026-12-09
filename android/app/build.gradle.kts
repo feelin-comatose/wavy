@@ -12,6 +12,9 @@ android {
     namespace = "app.wavy.android"
     compileSdk = 35
 
+    // docs/*.md are shown inside the app (Settings → "All settings explained")
+    sourceSets["main"].assets.srcDir("../../docs")
+
     defaultConfig {
         applicationId = "app.wavy.android"
         minSdk = 26

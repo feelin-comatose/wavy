@@ -26,6 +26,9 @@ import java.io.File
 object AppState {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
+    /** The open help page (docs/…md, optionally "#anchor"), shown over Settings; null = closed. */
+    val docs = androidx.compose.runtime.mutableStateOf<String?>(null)
+
     /** Pop-up message at the bottom of the screen. */
     val message = MutableStateFlow<String?>(null)
     val busy = MutableStateFlow<String?>(null)
