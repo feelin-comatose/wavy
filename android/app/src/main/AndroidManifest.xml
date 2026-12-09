@@ -21,6 +21,9 @@
         android:supportsRtl="true"
         android:usesCleartextTraffic="true">
 
+        <!-- Android Auto: Wavy shows up as a media app in the car -->
+        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -61,10 +64,19 @@
             android:name=".player.PlaybackService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
+            <!-- a media library: Android Auto and other browsers see Library, Liked, Playlists, Albums -->
             <intent-filter>
+                <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+
+        <!-- small covers for Android Auto (it reads artwork only from content:// addresses) -->
+        <provider
+            android:name=".player.ArtProvider"
+            android:authorities="${applicationId}.art"
+            android:exported="true" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

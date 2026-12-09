@@ -240,4 +240,32 @@ class LogicTest {
         assertEquals("stay", Spotify.cleanTitle("Stay (feat. Justin Bieber)"))
         assertEquals("song (live)", Spotify.cleanTitle("Song (Live)"))
     }
+
+    @Test fun autoTreeFoldersAndSearch() {
+        val t = app.wavy.android.player.AutoTree
+        Store.initForTest(Files.createTempDirectory("auto").toFile())
+        val vid = Track("and_v_1", "local", path = "content://media/external/video/media/1", title = "Movie", video = true, addedAt = 5)
+        Store.addTracks(listOf(yt("aaaaaaaaaaa", "Gurenge", "LiSA", 200.0).copy(album = "LEO-NiNE", addedAt = 1),
+            yt("bbbbbbbbbbb", "Homura", "LiSA", 200.0).copy(album = "Leo-nine", addedAt = 2),
+            yt("ccccccccccc", "Idol", "YOASOBI", 200.0).copy(addedAt = 3), vid))
+        Store.setLiked(listOf("yt_ccccccccccc"), true)
+        val p = Store.createPlaylist("Road / trip", listOf("yt_bbbbbbbbbbb", "and_v_1", "yt_aaaaaaaaaaa"))
+        // ids survive any characters in playlist ids, album keys and track ids
+        val id = t.playable(t.playlist(p.id), "yt_bbbbbbbbbbb")
+        assertEquals(t.playlist(p.id) to "yt_bbbbbbbbbbb", t.parsePlayable(id))
+        assertEquals("yt_x", t.trackIdOf("yt_x"))
+        assertEquals("a/b c", t.parsePlayable(t.playable(t.album("x/y"), "a/b c"))!!.second)
+        // folders: newest first in the library, local videos left out, albums grouped ignoring case
+        assertEquals(listOf("yt_ccccccccccc", "yt_bbbbbbbbbbb", "yt_aaaaaaaaaaa"), t.tracks(t.LIBRARY))
+        assertEquals(listOf("yt_bbbbbbbbbbb", "yt_aaaaaaaaaaa"), t.tracks(t.playlist(p.id)))
+        assertEquals(listOf("yt_ccccccccccc"), t.tracks(t.LIKED))
+        assertEquals(listOf("yt_aaaaaaaaaaa", "yt_bbbbbbbbbbb"), t.tracks(t.album("leo-nine")))
+        assertNull(t.tracks(t.playlist("gone")))
+        assertNull(t.tracks("yt_aaaaaaaaaaa"))
+        // search: every word somewhere, title matches first
+        assertEquals(listOf("yt_bbbbbbbbbbb", "yt_aaaaaaaaaaa"), t.search("lisa"))
+        assertEquals(listOf("yt_bbbbbbbbbbb"), t.search("homura LISA"))
+        assertEquals(listOf("yt_aaaaaaaaaaa", "yt_bbbbbbbbbbb"), t.search("leo gurenge").plus(t.search("homura nine")))
+        assertTrue(t.search("  ").isEmpty() && t.search("movie").isEmpty())
+    }
 }

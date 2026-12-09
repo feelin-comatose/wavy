@@ -16,23 +16,22 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.ShuffleOrder
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
 import app.wavy.android.MainActivity
 import app.wavy.android.data.Store
 import app.wavy.android.net.Http
 import app.wavy.android.overlay.FloatingBubble
 import app.wavy.android.yt.YouTube
-import com.google.common.util.concurrent.Futures
-import com.google.common.util.concurrent.ListenableFuture
 
 /**
  * Background playback: ExoPlayer + MediaSession. Provides a notification with buttons and control
  * from the lock screen, headphones and watches. While music plays, the service runs in the foreground.
+ * It's a media library too: Android Auto browses and searches it through AutoLibrary.
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class PlaybackService : MediaSessionService() {
-    private var session: MediaSession? = null
+class PlaybackService : MediaLibraryService() {
+    private var session: MediaLibrarySession? = null
     private var bubble: FloatingBubble? = null
     private var errorsInRow = 0
 
@@ -152,18 +151,14 @@ class PlaybackService : MediaSessionService() {
             }
         })
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        session = MediaSession.Builder(this, player)
+        val library = AutoLibrary(this) { session?.player ?: player }
+        session = MediaLibrarySession.Builder(this, player, library)
             .setSessionActivity(open)
-            .setCallback(object : MediaSession.Callback {
-                // a MediaItem from the controller arrives without an address — restore it by track id
-                override fun onAddMediaItems(s: MediaSession, c: MediaSession.ControllerInfo, items: MutableList<MediaItem>): ListenableFuture<MutableList<MediaItem>> =
-                    Futures.immediateFuture(items.map { mi -> Store.track(mi.mediaId)?.let(Media::item) ?: mi }.toMutableList())
-            })
             .build()
         bubble = FloatingBubble(this, player)
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val p = session?.player
