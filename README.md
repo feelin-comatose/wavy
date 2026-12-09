@@ -16,6 +16,7 @@ All builds are on the [Releases](https://github.com/feelin-comatose/wavy/release
 
 ## Features
 
+- **Customizable**: interface size, compact lists, which columns and sidebar sections show, the start page, key steps, single-click play, what happens at startup, and more, on top of themes, accent, background, EQ and hotkeys. Every setting is explained in [docs/customization.md](docs/customization.md).
 - **Russian or English interface**: switch it at the very top of Settings; it applies instantly, without a restart (the tray menu updates after a restart). The phone app has the same setting: Settings → "Язык · Language".
 - **Themes**: dark (the default black and white), black (AMOLED), light, ocean, sakura, forest and amber, plus a custom accent color. Pick one in Settings → Theme; it applies instantly. The phone app has the same themes.
 - **Addons**: small separate programs that control Wavy through a local API, such as a track log, posting "now playing" to Discord, a Stream Deck button, or a small ESP32 screen with buttons on your desk. Put an addon's folder into the addons folder and switch it on in Settings → Addons. Writing your own is easy in any language: see [docs/addons.md](docs/addons.md) and the examples in [`addons/`](addons).
@@ -170,7 +171,7 @@ overlay/   the OBS overlay page
 android/   the Android app
 testdata/  test cases shared by the PC and Android implementations
 addons/    example addons (see docs/addons.md)
-docs/      addon API reference, shuffle settings
+docs/      addon API, settings reference, shuffle
 ```
 
 Fonts: Inter (OFL), icons: Phosphor (MIT). Details in `native/assets/README.md`.

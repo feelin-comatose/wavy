@@ -44,6 +44,10 @@ data class Settings(
     val shuffle: Boolean = false,
     /** how shuffle orders songs (docs/shuffle.md) */
     val shuffleOpts: ShuffleOpts = ShuffleOpts(),
+    /** Settings → Look (docs/customization.md); the same field names as core/src/store.rs `Look` */
+    val look: Look = Look(),
+    /** Settings → Behavior (docs/customization.md); the same field names as core/src/store.rs `Behavior` */
+    val behavior: Behavior = Behavior(),
     val repeat: String = "off", // off | all | one
     val autoUpdate: Boolean = true,
     val floatingPlayer: Boolean = false,
@@ -64,6 +68,37 @@ data class Settings(
     val backgroundDim: Float = 0.75f,
     /** blur the background picture (Android 12+) so text over it stays easy to read */
     val backgroundBlur: Boolean = false,
+)
+
+/** Settings → Look. The phone uses uiScale, compactRows, showCovers, showNumbers, showDuration, hiddenNav (anime, search),
+ *  startView (library, playlists, anime, search), remainingTime, lyricsSize; the rest is the desktop's. */
+@Serializable
+data class Look(
+    val uiScale: Float = 1f,
+    val compactRows: Boolean = false,
+    val showCovers: Boolean = true,
+    val showNumbers: Boolean = true,
+    val showAlbum: Boolean = true,
+    val showDuration: Boolean = true,
+    val hiddenNav: List<String> = emptyList(),
+    val startView: String = "library",
+    val sidebarWidth: Float = 232f,
+    val remainingTime: Boolean = false,
+    /** the phone shows lyrics 4 sp bigger than this */
+    val lyricsSize: Float = 15f,
+)
+
+/** Settings → Behavior. The phone uses prevRestartSec (after an app restart), resumeOnStart, countPlayAfter. */
+@Serializable
+data class Behavior(
+    val seekStep: Float = 5f,
+    val volumeStep: Float = 5f,
+    /** 0 — "previous" always goes to the previous song */
+    val prevRestartSec: Float = 3f,
+    val singleClickPlay: Boolean = false,
+    /** "paused" | "play" | "off" */
+    val resumeOnStart: String = "paused",
+    val countPlayAfter: Float = 30f,
 )
 
 /** Shuffle settings; the same fields and defaults as core/src/shuffle.rs `ShuffleOpts`. */

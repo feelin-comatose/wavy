@@ -19,6 +19,7 @@ mod theme;
 mod viz;
 mod foryou;
 mod albums;
+mod prefs;
 use theme::p as th;
 
 use eframe::egui::{self, Align, Align2, Color32, ColorImage, CornerRadius, FontId, Id, Layout, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, TextureOptions, Vec2};
@@ -466,6 +467,10 @@ impl App {
             match s.last_build { Some(m) if m < cur => app.apply(Act::WhatsNew(m, cur), &ctx), _ => {} }
             if s.last_build != Some(cur) { app.store.lock().unwrap().patch_settings(&json!({"lastBuild": cur})); }
         }
+        app.view = match s.look.start_view.as_str() {
+            "albums" => View::Albums, "liked" => View::Liked, "recap" => View::Stats, "search" => View::Search,
+            "foryou" => View::ForYou, "anime" => View::Anime, _ => View::Library,
+        };
         app.restore_session(&ctx);
         app.load_background(&ctx);
         app.start_addons();
@@ -524,14 +529,17 @@ impl App {
         let queue: Vec<String> = serde_json::from_value(v["queue"].clone()).unwrap_or_default();
         let queue: Vec<String> = { let s = self.store.lock().unwrap(); queue.into_iter().filter(|id| s.lib.tracks.contains_key(id)).collect() };
         if queue.is_empty() { return; }
+        let mode = self.settings().behavior.resume_on_start;
+        if mode == "off" { return; }
         self.qi = (v["qi"].as_u64().unwrap_or(0) as usize).min(queue.len() - 1);
         self.queue = queue;
         let pos = v["position"].as_f64().unwrap_or(0.0);
         let id = self.queue[self.qi].clone();
         self.current = self.track(&id);
-        self.resume = Some((id, pos, false));
-        // a local file is opened right away, paused; YouTube on pressing play
-        if self.current.as_ref().is_some_and(|t| t.is_local()) { self.load_current(ctx); }
+        let play = mode == "play";
+        self.resume = Some((id, pos, play));
+        // a local file is opened right away, paused; YouTube on pressing play (or right away with "play")
+        if play || self.current.as_ref().is_some_and(|t| t.is_local()) { self.load_current(ctx); }
     }
 
     fn settings(&self) -> wavy_core::store::Settings { self.store.lock().unwrap().lib.settings.clone() }
@@ -597,73 +605,6 @@ impl App {
     }
 
     /// Spotify-like shuffle: songs of one artist (and one album) are spread over the queue.
-    /// Settings → Shuffle (docs/shuffle.md). Every change goes through `Act::Settings({"shuffleOpts": …})`.
-    fn shuffle_settings_ui(&self, ui: &mut egui::Ui, s: &wavy_core::store::Settings, acts: &mut Vec<Act>) {
-        let o = &s.shuffle_opts;
-        let mut set = |v: serde_json::Value| acts.push(Act::Settings(json!({ "shuffleOpts": v })));
-        let hint = |ui: &mut egui::Ui, t: &str| { ui.label(RichText::new(t).color(th().muted).size(12.0)); };
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(l!("Режим", "Mode")).color(th().text));
-            if ui.selectable_label(o.mode != "random", l!("Умный", "Smart")).clicked() { set(json!({"mode": "smart"})); }
-            if ui.selectable_label(o.mode == "random", l!("Обычный случайный", "Plain random")).clicked() { set(json!({"mode": "random"})); }
-        });
-        hint(ui, if o.mode == "random" { l!("Любой порядок равновероятен — песни одного исполнителя могут идти подряд.", "Every order is equally likely — one artist's songs can come in a row.") }
-            else { l!("Как в Spotify: песни одного исполнителя и альбома разнесены по всей очереди.", "Like Spotify: one artist's and one album's songs are spread across the queue.") });
-        ui.add_enabled_ui(o.mode != "random", |ui| {
-            let mut v = o.spread_artists;
-            if ui.checkbox(&mut v, l!("Разносить песни одного исполнителя", "Keep one artist's songs apart")).changed() { set(json!({"spreadArtists": v})); }
-            let mut v = o.spread_albums;
-            if ui.checkbox(&mut v, l!("Разносить песни одного альбома", "Keep one album's songs apart")).changed() { set(json!({"spreadAlbums": v})); }
-            let mut v = o.main_artist_only;
-            if ui.checkbox(&mut v, l!("«A feat. B» и «A, B» считать исполнителем A", "Count “A feat. B” and “A, B” as artist A")).changed() { set(json!({"mainArtistOnly": v})); }
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(l!("Случайность", "Randomness")).color(th().text));
-                let mut r = o.randomness.clamp(0.0, 1.0);
-                if ui.add(egui::Slider::new(&mut r, 0.0..=1.0).step_by(0.05).custom_formatter(|v, _| format!("{:.0}%", v * 100.0))).changed() { set(json!({"randomness": r})); }
-            });
-            hint(ui, l!("0% — песни расставлены строго через равные промежутки, 100% — свободнее.", "0% — songs are placed at strictly even gaps, 100% — looser."));
-        });
-        let mut v = o.separate_versions;
-        if ui.checkbox(&mut v, l!("Не ставить подряд версии одной песни (live, remix, кавер)", "Don't play versions of one song in a row (live, remix, cover)")).changed() { set(json!({"separateVersions": v})); }
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(l!("Недавно игравшие — в конец, часов:", "Recently played go last, hours:")).color(th().text));
-            let mut h = o.recent_hours;
-            if ui.add(egui::DragValue::new(&mut h).range(0..=168)).changed() { set(json!({"recentHours": h})); }
-            hint(ui, if h == 0 { l!("(выключено)", "(off)") } else { "" });
-        });
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(l!("Чаще в начале:", "Earlier in the queue:")).color(th().text));
-            for (k, name) in [("none", l!("ничего", "nothing")), ("liked", l!("лайкнутые", "liked")), ("unplayed", l!("редко слушанные", "rarely played")), ("top", l!("любимые по прослушиваниям", "most played"))] {
-                if ui.selectable_label(o.favor == k || (k == "none" && !["liked", "unplayed", "top"].contains(&o.favor.as_str())), name).clicked() { set(json!({"favor": k})); }
-            }
-        });
-        if o.favor != "none" {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(l!("Насколько сильно", "How strongly")).color(th().muted));
-                let mut f = o.favor_strength.clamp(0.0, 1.0);
-                if ui.add(egui::Slider::new(&mut f, 0.0..=1.0).step_by(0.05).custom_formatter(|v, _| format!("{:.0}%", v * 100.0))).changed() { set(json!({"favorStrength": f})); }
-            });
-        }
-        let mut v = o.reshuffle_on_repeat;
-        if ui.checkbox(&mut v, l!("При повторе очереди — новый порядок каждый круг", "With repeat all — a new order every time round")).changed() { set(json!({"reshuffleOnRepeat": v})); }
-        let mut v = o.restore_order;
-        if ui.checkbox(&mut v, l!("Выключил перемешивание — вернуть исходный порядок", "Turning shuffle off brings back the original order")).changed() { set(json!({"restoreOrder": v})); }
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(l!("Добавленное в очередь:", "Added to the queue:")).color(th().text));
-            for (k, name) in [("end", l!("в конец", "at the end")), ("random", l!("в случайные места", "at random spots")), ("reshuffle", l!("перемешать всё заново", "reshuffle everything"))] {
-                if ui.selectable_label(o.added == k || (k == "end" && !["random", "reshuffle"].contains(&o.added.as_str())), name).clicked() { set(json!({"added": k})); }
-            }
-        });
-        hint(ui, l!("«Играть далее» всегда играет следующим.", "“Play next” always plays next."));
-        ui.horizontal(|ui| {
-            if ui.link(l!("Как это работает", "How it works")).clicked() { acts.push(Act::OpenUrl(format!("https://github.com/{}/blob/main/docs/shuffle.md", update::REPO))); }
-            if *o != wavy_core::shuffle::ShuffleOpts::default() && ui.link(l!("сбросить", "reset")).clicked() {
-                // settings merge, so reset writes every default explicitly
-                acts.push(Act::Settings(json!({ "shuffleOpts": serde_json::to_value(wavy_core::shuffle::ShuffleOpts::default()).unwrap() })));
-            }
-        });
-    }
-
     /// Uses the shuffle settings (docs/shuffle.md).
     fn smart_shuffle(&self, ids: &mut Vec<String>) {
         let order = self.store.lock().unwrap().shuffle_order(ids, &mut wavy_core::shuffle::Rng::seeded());
@@ -863,7 +804,8 @@ impl App {
     fn prev(&mut self, ctx: &egui::Context) {
         if self.queue.is_empty() { return; }
         self.resume = None;
-        if self.audio.position() > 3.0 { self.audio.seek(0.0); self.push_state(); return; }
+        let restart = self.settings().behavior.prev_restart_sec as f64;
+        if restart > 0.0 && self.audio.position() > restart { self.audio.seek(0.0); self.push_state(); return; }
         self.qi = if self.qi > 0 { self.qi - 1 } else { self.queue.len() - 1 };
         self.load_current(ctx);
     }
@@ -2028,7 +1970,7 @@ impl App {
         if state != self.last_pushed && !self.loading { self.push_state(); }
         self.sync_clock();
         if let Some(t) = self.current.as_ref().filter(|t| t.anime.is_none() && self.counted.as_deref() != Some(t.id.as_str())) {
-            if self.audio.is_playing() && self.audio.position() > 30.0 { let id = t.id.clone(); self.store.lock().unwrap().count_play(&id); self.counted = Some(id); }
+            if self.audio.is_playing() && self.audio.position() > (self.settings().behavior.count_play_after.clamp(5.0, 240.0) as f64) { let id = t.id.clone(); self.store.lock().unwrap().count_play(&id); self.counted = Some(id); }
         }
         self.lastfm_tick();
         if self.wave_on && !self.wave_busy && self.qi + 3 >= self.queue.len() { self.apply(Act::Wave(true), ctx); }
@@ -2252,6 +2194,9 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.tick(&ctx);
+        let look = self.settings().look;
+        let zoom = look.ui_scale.clamp(0.8, 1.6);
+        if (ctx.zoom_factor() - zoom).abs() > 0.001 { ctx.options_mut(|o| o.zoom_with_keyboard = false); ctx.set_zoom_factor(zoom); }
         let mut acts = Vec::new();
         let cmds: Vec<instance::Cmd> = self.instance.as_ref().map(|rx| rx.try_iter().collect()).unwrap_or_default();
         for c in cmds {
@@ -2297,7 +2242,7 @@ impl eframe::App for App {
         let see = |c: Color32, a: f32| if a >= 1.0 { c } else { Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (a * 255.0) as u8) };
         egui::Panel::bottom("player").exact_size(84.0).frame(egui::Frame::new().fill(see(th().bg2, glass_side)).stroke(Stroke::new(1.0, th().line)).inner_margin(egui::Margin::symmetric(18, 10)))
             .show(ui, |ui| self.player_bar(ui, &mut acts));
-        egui::Panel::left("side").exact_size(232.0).resizable(false).frame(egui::Frame::new().fill(see(th().bg2, glass_side)).inner_margin(egui::Margin::symmetric(12, 16)))
+        egui::Panel::left("side").exact_size(look.sidebar_width.clamp(190.0, 320.0)).resizable(false).frame(egui::Frame::new().fill(see(th().bg2, glass_side)).inner_margin(egui::Margin::symmetric(12, 16)))
             .show(ui, |ui| self.sidebar(ui, &mut acts));
         if self.show_lyrics {
             egui::Panel::right("lyrics").exact_size(340.0).resizable(false).frame(egui::Frame::new().fill(see(th().bg2, glass_side)).inner_margin(14))
@@ -2323,15 +2268,17 @@ impl eframe::App for App {
 impl App {
     fn keys(&mut self, ctx: &egui::Context, acts: &mut Vec<Act>) {
         if ctx.egui_wants_keyboard_input() || self.modal.is_some() { return; }
+        let b = self.settings().behavior;
+        let (step, vstep) = (b.seek_step.clamp(1.0, 60.0) as f64, b.volume_step.clamp(1.0, 25.0) / 100.0);
         ctx.input(|i| {
             if i.key_pressed(egui::Key::Space) { acts.push(Act::TogglePlay); }
             if i.modifiers.ctrl && i.key_pressed(egui::Key::ArrowRight) { acts.push(Act::Next); }
-            else if i.key_pressed(egui::Key::ArrowRight) { acts.push(Act::Seek(self.audio.position() + 5.0)); }
+            else if i.key_pressed(egui::Key::ArrowRight) { acts.push(Act::Seek(self.audio.position() + step)); }
             if i.modifiers.ctrl && i.key_pressed(egui::Key::ArrowLeft) { acts.push(Act::Prev); }
-            else if i.key_pressed(egui::Key::ArrowLeft) { acts.push(Act::Seek((self.audio.position() - 5.0).max(0.0))); }
+            else if i.key_pressed(egui::Key::ArrowLeft) { acts.push(Act::Seek((self.audio.position() - step).max(0.0))); }
             let vol = self.settings().volume;
-            if i.key_pressed(egui::Key::ArrowUp) { acts.push(Act::Volume((vol + 0.05).min(1.0))); acts.push(Act::SaveVolume); }
-            if i.key_pressed(egui::Key::ArrowDown) { acts.push(Act::Volume((vol - 0.05).max(0.0))); acts.push(Act::SaveVolume); }
+            if i.key_pressed(egui::Key::ArrowUp) { acts.push(Act::Volume((vol + vstep).min(1.0))); acts.push(Act::SaveVolume); }
+            if i.key_pressed(egui::Key::ArrowDown) { acts.push(Act::Volume((vol - vstep).max(0.0))); acts.push(Act::SaveVolume); }
             if i.key_pressed(egui::Key::M) {
                 if vol > 0.0 { self.muted_vol = vol; acts.push(Act::Volume(0.0)); } else { acts.push(Act::Volume(if self.muted_vol > 0.0 { self.muted_vol } else { 0.8 })); }
                 acts.push(Act::SaveVolume);
@@ -2360,26 +2307,27 @@ impl App {
             ui.label(RichText::new("wavy").size(23.0).family(bold()).color(th().text));
         });
         ui.add_space(14.0);
+        let look = self.settings().look;
         if nav(ui, l!("\u{E340}  Библиотека", "\u{E340}  Library"), self.view == View::Library, None).clicked() { acts.push(Act::View(View::Library)); }
-        if nav(ui, l!("\u{ECAC}  Альбомы", "\u{ECAC}  Albums"), matches!(self.view, View::Albums | View::Album(_)), None).clicked() { acts.push(Act::View(View::Albums)); }
+        if !look.hidden("albums") && nav(ui, l!("\u{ECAC}  Альбомы", "\u{ECAC}  Albums"), matches!(self.view, View::Albums | View::Album(_)), None).clicked() { acts.push(Act::View(View::Albums)); }
         let n_liked = { let s = self.store.lock().unwrap(); s.lib.liked.iter().filter(|t| s.lib.tracks.contains_key(*t)).count() };
-        if nav(ui, l!("\u{E2A8}  Любимое", "\u{E2A8}  Liked"), self.view == View::Liked, (n_liked > 0).then_some(n_liked)).clicked() { acts.push(Act::View(View::Liked)); }
-        if nav(ui, l!("\u{E150}  Итоги", "\u{E150}  Recap"), self.view == View::Stats, None).clicked() { acts.push(Act::View(View::Stats)); }
-        if nav(ui, l!("\u{E30C}  Поиск на YouTube", "\u{E30C}  Search YouTube"), self.view == View::Search, None).clicked() { acts.push(Act::View(View::Search)); }
-        if nav(ui, l!("\u{E6A2}  Для тебя", "\u{E6A2}  For you"), self.view == View::ForYou, None).on_hover_text(l!("Рекомендации: похожее на то, что ты слушаешь, новинки и чарты", "Recommendations: similar to what you listen to, new releases and charts")).clicked() { acts.push(Act::View(View::ForYou)); }
+        if !look.hidden("liked") && nav(ui, l!("\u{E2A8}  Любимое", "\u{E2A8}  Liked"), self.view == View::Liked, (n_liked > 0).then_some(n_liked)).clicked() { acts.push(Act::View(View::Liked)); }
+        if !look.hidden("recap") && nav(ui, l!("\u{E150}  Итоги", "\u{E150}  Recap"), self.view == View::Stats, None).clicked() { acts.push(Act::View(View::Stats)); }
+        if !look.hidden("search") && nav(ui, l!("\u{E30C}  Поиск на YouTube", "\u{E30C}  Search YouTube"), self.view == View::Search, None).clicked() { acts.push(Act::View(View::Search)); }
+        if !look.hidden("foryou") && nav(ui, l!("\u{E6A2}  Для тебя", "\u{E6A2}  For you"), self.view == View::ForYou, None).on_hover_text(l!("Рекомендации: похожее на то, что ты слушаешь, новинки и чарты", "Recommendations: similar to what you listen to, new releases and charts")).clicked() { acts.push(Act::View(View::ForYou)); }
         let n_anime = self.store.lock().unwrap().lib.anime.len();
-        if nav(ui, l!("\u{E754}  Аниме", "\u{E754}  Anime"), matches!(self.view, View::Anime | View::AnimeTitle(_)), (n_anime > 0).then_some(n_anime)).clicked() { acts.push(Act::View(View::Anime)); }
+        if !look.hidden("anime") && nav(ui, l!("\u{E754}  Аниме", "\u{E754}  Anime"), matches!(self.view, View::Anime | View::AnimeTitle(_)), (n_anime > 0).then_some(n_anime)).clicked() { acts.push(Act::View(View::Anime)); }
         if self.acc == AccState::On {
             let label = if self.wave_busy { l!("\u{E802}  Моя волна…", "\u{E802}  My wave…") } else { l!("\u{E802}  Моя волна", "\u{E802}  My wave") };
             if nav(ui, label, self.wave_on, None).on_hover_text(l!("Бесконечное радио YouTube Music по твоим лайкам и истории", "Endless YouTube Music radio from your likes and history")).clicked() { acts.push(Act::Wave(false)); }
         }
         // smart playlists — built automatically from listening history
         let smart_open = matches!(self.view, View::Smart(_));
-        egui::CollapsingHeader::new(RichText::new(l!("\u{E5FE}  Умные плейлисты", "\u{E5FE}  Smart playlists")).color(if smart_open { th().text } else { th().muted })).id_salt("smart").default_open(smart_open).show(ui, |ui| {
+        if !look.hidden("smart") { egui::CollapsingHeader::new(RichText::new(l!("\u{E5FE}  Умные плейлисты", "\u{E5FE}  Smart playlists")).color(if smart_open { th().text } else { th().muted })).id_salt("smart").default_open(smart_open).show(ui, |ui| {
             for (rule, name, hint) in wavy_core::store::SMART {
                 if nav(ui, wavy_core::i18n::tr(name), self.view == View::Smart(rule.to_string()), None).on_hover_text(wavy_core::i18n::tr(hint)).clicked() { acts.push(Act::View(View::Smart(rule.to_string()))); }
             }
-        });
+        }); }
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             ui.label(RichText::new(l!("ПЛЕЙЛИСТЫ", "PLAYLISTS")).size(11.0).color(th().muted));
@@ -2613,21 +2561,29 @@ impl App {
         let pointer = ui.input(|i| i.pointer.hover_pos());
         let mut line: Option<(f32, f32, f32)> = None;
         let hover_prev = self.hover_row.take();
-        TableBuilder::new(ui)
+        // Settings → Look: row height, covers, which columns
+        let s = self.settings();
+        let (look, single_click) = (s.look, s.behavior.single_click_play);
+        let (row_h, cover, title_px, sub_px, top) = if look.compact_rows { (36.0, 26.0, 13.0, 11.5, 2.0) } else { (52.0, 40.0, 14.0, 12.5, 6.0) };
+        let mut tb = TableBuilder::new(ui)
             .striped(false)
             .sense(if can_drag { Sense::click_and_drag() } else { Sense::click() })
-            .cell_layout(Layout::left_to_right(Align::Center))
-            .column(Column::exact(36.0))
-            .column(Column::remainder().at_least(200.0).clip(true))
-            .column(Column::exact(220.0).clip(true))
-            .column(Column::exact(34.0))
-            .column(Column::exact(56.0))
-            .max_scroll_height(f32::INFINITY)
+            .cell_layout(Layout::left_to_right(Align::Center));
+        // the "#" column stays (narrower) without numbers: it shows the playing song's icon
+        tb = tb.column(Column::exact(if look.show_numbers { 36.0 } else { 22.0 })).column(Column::remainder().at_least(200.0).clip(true));
+        if look.show_album { tb = tb.column(Column::exact(220.0).clip(true)); }
+        tb = tb.column(Column::exact(34.0));
+        if look.show_duration { tb = tb.column(Column::exact(56.0)); }
+        let mut heads = vec![if look.show_numbers { "#" } else { "" }, l!("НАЗВАНИЕ", "TITLE")];
+        if look.show_album { heads.push(l!("АЛЬБОМ", "ALBUM")); }
+        heads.push("");
+        if look.show_duration { heads.push("\u{E19A}"); }
+        tb.max_scroll_height(f32::INFINITY)
             .header(26.0, |mut h| {
-                for t in ["#", l!("НАЗВАНИЕ", "TITLE"), l!("АЛЬБОМ", "ALBUM"), "", "\u{E19A}"] { h.col(|ui| { ui.label(RichText::new(t).size(11.0).color(th().muted)); }); }
+                for t in &heads { h.col(|ui| { ui.label(RichText::new(*t).size(11.0).color(th().muted)); }); }
             })
             .body(|body| {
-                body.rows(52.0, ids.len(), |mut row| {
+                body.rows(row_h, ids.len(), |mut row| {
                     let i = row.index();
                     let id = &ids[i];
                     let Some(t) = self.store.lock().unwrap().lib.tracks.get(id).cloned() else { return };
@@ -2635,21 +2591,20 @@ impl App {
                     row.set_selected(self.selected.contains(id));
                     row.col(|ui| {
                         if is_cur { ui.label(RichText::new(if playing { "\u{E340}" } else { "\u{E39E}" }).color(th().accent)); }
-                        else { ui.label(RichText::new((i + 1).to_string()).color(th().muted)); }
+                        else if look.show_numbers { ui.label(RichText::new((i + 1).to_string()).color(th().muted)); }
                     });
                     row.col(|ui| {
-                        self.cover(ui, &t, 40.0);
-                        ui.add_space(8.0);
+                        if look.show_covers { self.cover(ui, &t, cover); ui.add_space(8.0); }
                         ui.vertical(|ui| {
-                            ui.add_space(6.0);
-                            ui.add(egui::Label::new(RichText::new(&t.title).color(if is_cur { th().accent } else { th().text }).size(14.0)).truncate());
-                            ui.add(egui::Label::new(RichText::new(wavy_core::i18n::tr(&t.artist)).color(th().muted).size(12.5)).truncate());
+                            ui.add_space(top);
+                            ui.add(egui::Label::new(RichText::new(&t.title).color(if is_cur { th().accent } else { th().text }).size(title_px)).truncate());
+                            ui.add(egui::Label::new(RichText::new(wavy_core::i18n::tr(&t.artist)).color(th().muted).size(sub_px)).truncate());
                         });
                     });
-                    row.col(|ui| {
+                    if look.show_album { row.col(|ui| {
                         let album = if !t.album.is_empty() { t.album.clone() } else if t.kind == "youtube" { "YouTube".into() } else if t.kind == "stream" { l!("Стрим", "Stream").into() } else { String::new() };
                         ui.add(egui::Label::new(RichText::new(album).color(th().muted).size(13.0)).truncate());
-                    });
+                    }); }
                     row.col(|ui| {
                         let on = liked.contains(id);
                         if on || hover_prev.as_deref() == Some(id.as_str()) {
@@ -2659,7 +2614,7 @@ impl App {
                             if resp.on_hover_text(if on { l!("Убрать из «Любимого»", "Remove from “Liked”") } else { l!("В «Любимое»", "Add to “Liked”") }).clicked() { acts.push(Act::Like(vec![id.clone()], !on)); }
                         }
                     });
-                    row.col(|ui| { ui.label(RichText::new(dur_label(&t)).color(th().muted)); });
+                    if look.show_duration { row.col(|ui| { ui.label(RichText::new(dur_label(&t)).color(th().muted)); }); }
                     let r = row.response();
                     if r.hovered() || r.contains_pointer() { self.hover_row = Some(id.clone()); }
                     if can_drag {
@@ -2676,8 +2631,10 @@ impl App {
                             }
                         }
                     }
-                    if r.double_clicked() { acts.push(Act::Play(ids.to_vec(), i, false)); }
-                    else if r.clicked() {
+                    // single-click play: plain clicks play, Ctrl/Shift clicks still select
+                    let play = if single_click { r.clicked() && !r.double_clicked() && !mods.shift && !mods.command } else { r.double_clicked() };
+                    if play { acts.push(Act::Play(ids.to_vec(), i, false)); }
+                    else if r.clicked() && !(single_click && r.double_clicked()) {
                         if mods.shift { if let Some(a) = self.last_clicked.as_ref().and_then(|l| ids.iter().position(|x| x == l)) { let (x, y) = (a.min(i), a.max(i)); self.selected.extend(ids[x..=y].iter().cloned()); } }
                         else if mods.command { if !self.selected.remove(id) { self.selected.insert(id.clone()); } self.last_clicked = Some(id.clone()); }
                         else { self.selected = HashSet::from([id.clone()]); self.last_clicked = Some(id.clone()); }
@@ -3015,7 +2972,12 @@ impl App {
                         if let Some(v) = new.map(|f| f as f64 * dur).or(self.seek_drag) { acts.push(Act::Seek(v)); }
                         self.seek_drag = None;
                     }
-                    ui.label(RichText::new(fmt_time(dur)).size(12.0).color(th().muted));
+                    // click the length to switch to the time left and back
+                    let left = self.settings().look.remaining_time;
+                    let txt = if left && dur > 0.0 { format!("-{}", fmt_time((dur - pos).max(0.0))) } else { fmt_time(dur) };
+                    let r = ui.add(egui::Label::new(RichText::new(txt).size(12.0).color(th().muted)).sense(Sense::click()))
+                        .on_hover_text(if left { l!("Показать длину", "Show the length") } else { l!("Показать, сколько осталось", "Show the time left") });
+                    if r.clicked() { acts.push(Act::Settings(json!({"look": {"remainingTime": !left}}))); }
                 });
             });
             // volume, queue
@@ -3869,6 +3831,7 @@ impl App {
     }
 
     fn lyrics_ui(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
+        let lsz = self.settings().look.lyrics_size.clamp(12.0, 28.0);
         ui.horizontal(|ui| {
             ui.label(RichText::new(l!("Текст", "Lyrics")).family(semi()).size(15.0));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| { if icon_btn(ui, "\u{E4F6}", 24.0, false).clicked() { self.show_lyrics = false; } });
@@ -3915,12 +3878,12 @@ impl App {
                     for (i, (time, line)) in l.synced.iter().enumerate() {
                         let on = Some(i) == cur;
                         let text = if line.is_empty() { "♪".to_string() } else { line.clone() };
-                        let r = ui.add(egui::Label::new(RichText::new(text).size(if on { 18.0 } else { 15.0 }).family(if on { bold() } else { egui::FontFamily::Proportional })
+                        let r = ui.add(egui::Label::new(RichText::new(text).size(if on { lsz + 3.0 } else { lsz }).family(if on { bold() } else { egui::FontFamily::Proportional })
                             .color(if on { th().text } else if cur.is_some_and(|c| i < c) { th().muted.gamma_multiply(0.6) } else { th().muted })).wrap().sense(Sense::click()));
                         if r.clicked() { acts.push(Act::Seek(*time)); }
                         if on && jump { r.scroll_to_me(Some(Align::Center)); }
                         if let Some(rj) = romaji.as_ref().and_then(|r| r.1.get(i).cloned().flatten()) {
-                            ui.add(egui::Label::new(RichText::new(rj).size(if on { 13.5 } else { 12.0 }).color(if on { th().accent } else { th().muted })).wrap());
+                            ui.add(egui::Label::new(RichText::new(rj).size(if on { lsz * 0.9 } else { lsz * 0.8 }).color(if on { th().accent } else { th().muted })).wrap());
                         }
                         ui.add_space(6.0);
                     }
@@ -4350,6 +4313,10 @@ impl App {
                             let mut blur = s.background_blur;
                             if ui.checkbox(&mut blur, l!("Размыть картинку (текст читается легче)", "Blur the picture (text is easier to read)")).changed() { acts.push(Act::Settings(json!({"backgroundBlur": blur}))); }
                         }
+                        section(ui, l!("\u{E6C8}  Внешний вид", "\u{E6C8}  Look"));
+                        self.look_settings_ui(ui, &s, acts);
+                        section(ui, l!("\u{E432}  Поведение", "\u{E432}  Behavior"));
+                        self.behavior_settings_ui(ui, &s, acts);
                         section(ui, l!("\u{E422}  Перемешивание", "\u{E422}  Shuffle"));
                         self.shuffle_settings_ui(ui, &s, acts);
                         section(ui, "\u{E61A}  Discord Rich Presence");
@@ -4781,7 +4748,8 @@ impl App {
                                 ui.end_row();
                             }
                         });
-                        ui.label(RichText::new(l!("Клавиши в окне: Пробел — пауза · ←/→ — ±5 с · Ctrl+←/→ — трек · ↑/↓ — громкость · M — без звука · L — лайк · Q — очередь · S — перемешать · R — повтор · Ctrl+F — поиск · Ctrl+K — команды", "Keys in the window: Space — pause · ←/→ — ±5 s · Ctrl+←/→ — track · ↑/↓ — volume · M — mute · L — like · Q — queue · S — shuffle · R — repeat · Ctrl+F — search · Ctrl+K — commands")).color(th().muted).size(12.0));
+                        let st = s.behavior.seek_step.clamp(1.0, 60.0);
+                        ui.label(RichText::new(lf!("Клавиши в окне: Пробел — пауза · ←/→ — ±{st:.0} с · Ctrl+←/→ — трек · ↑/↓ — громкость · M — без звука · L — лайк · Q — очередь · S — перемешать · R — повтор · Ctrl+F — поиск · Ctrl+K — команды", "Keys in the window: Space — pause · ←/→ — ±{st:.0} s · Ctrl+←/→ — track · ↑/↓ — volume · M — mute · L — like · Q — queue · S — shuffle · R — repeat · Ctrl+F — search · Ctrl+K — commands")).color(th().muted).size(12.0));
                         section(ui, l!("Свой сервер с музыкой", "Own music server"));
                         let srv = s.subsonic.clone();
                         if srv.connected() {

@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.wavy.android.data.Store
 import app.wavy.android.data.ShuffleOpts
+import app.wavy.android.data.Look
+import app.wavy.android.data.Behavior
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -134,6 +136,8 @@ fun SettingsScreen(
             }
         }
 
+        LookSection(s.look)
+        BehaviorSection(s.behavior)
         ShuffleSection(s.shuffleOpts)
 
         Section(L("Мини-плеер поверх приложений", "Mini player over apps")) {
@@ -269,5 +273,73 @@ private fun ShuffleSection(o: ShuffleOpts) {
             // restoreOrder is the desktop's: keep it when resetting
             if (o != ShuffleOpts(restoreOrder = o.restoreOrder)) Pill(L("Сбросить", "Reset")) { set { ShuffleOpts(restoreOrder = it.restoreOrder) } }
         }
+    }
+}
+
+private const val DOCS = "https://github.com/feelin-comatose/wavy/blob/main/docs/customization.md"
+
+@Composable
+private fun SwitchRow(on: Boolean, text: String, onChange: (Boolean) -> Unit) =
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f), color = TextC, fontSize = 14.sp)
+        Switch(on, onChange, colors = SwitchDefaults.colors(checkedTrackColor = Accent, checkedThumbColor = OnAccent))
+    }
+
+@Composable
+private fun SliderRow(title: String, v: Float, range: ClosedFloatingPointRange<Float>, step: Float, onChange: (Float) -> Unit) {
+    Text(title, color = TextC, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+    Slider(v.coerceIn(range.start, range.endInclusive), { x -> onChange((Math.round(x / step) * step).coerceIn(range.start, range.endInclusive)) }, valueRange = range,
+        colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent))
+}
+
+/** Settings → Look (docs/customization.md); the phone's part of the desktop's options. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LookSection(o: Look) {
+    fun set(f: (Look) -> Look) = Store.settings { it.copy(look = f(it.look)) }
+    val uri = LocalUriHandler.current
+    Section(L("Внешний вид", "Look")) {
+        SliderRow(L("Размер интерфейса: ${(o.uiScale * 100).toInt()}%", "Interface size: ${(o.uiScale * 100).toInt()}%"), o.uiScale, 0.8f..1.6f, 0.05f) { v -> set { it.copy(uiScale = v) } }
+        SwitchRow(o.compactRows, L("Компактный список треков", "Compact track list")) { v -> set { it.copy(compactRows = v) } }
+        SwitchRow(o.showCovers, L("Обложки в списках", "Covers in lists")) { v -> set { it.copy(showCovers = v) } }
+        SwitchRow(o.showNumbers, L("Номера в списках", "Numbers in lists")) { v -> set { it.copy(showNumbers = v) } }
+        SwitchRow(o.showDuration, L("Длительность в списках", "Duration in lists")) { v -> set { it.copy(showDuration = v) } }
+        SwitchRow("anime" !in o.hiddenNav, L("Вкладка «Аниме»", "“Anime” tab")) { v -> set { it.copy(hiddenNav = it.hiddenNav.filter { x -> x != "anime" } + if (v) emptyList() else listOf("anime")) } }
+        SwitchRow("search" !in o.hiddenNav, L("Вкладка «Поиск»", "“Search” tab")) { v -> set { it.copy(hiddenNav = it.hiddenNav.filter { x -> x != "search" } + if (v) emptyList() else listOf("search")) } }
+        Text(L("При запуске открывать", "Open at startup"), color = TextC, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val opts = listOf("library" to L("Библиотека", "Library"), "playlists" to L("Плейлисты", "Playlists"), "anime" to L("Аниме", "Anime"), "search" to L("Поиск", "Search"))
+            for ((k, name) in opts) Pill(name, primary = o.startView == k || (k == "library" && opts.none { it.first == o.startView })) { set { it.copy(startView = k) } }
+        }
+        SwitchRow(o.remainingTime, L("В плеере — сколько осталось вместо длины", "Player shows the time left instead of the length")) { v -> set { it.copy(remainingTime = v) } }
+        SliderRow(L("Размер текста песен: ${o.lyricsSize.toInt()}", "Lyrics text size: ${o.lyricsSize.toInt()}"), o.lyricsSize, 12f..28f, 1f) { v -> set { it.copy(lyricsSize = v) } }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill(L("Все настройки — описание", "All settings explained")) { uri.openUri(DOCS) }
+            // the desktop-only fields are kept on reset
+            val def = Look(showAlbum = o.showAlbum, sidebarWidth = o.sidebarWidth, hiddenNav = o.hiddenNav.filter { it != "anime" && it != "search" })
+            if (o != def) Pill(L("Сбросить", "Reset")) { set { def } }
+        }
+    }
+}
+
+/** Settings → Behavior: the phone's part (no keyboard, no double click). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BehaviorSection(o: Behavior) {
+    fun set(f: (Behavior) -> Behavior) = Store.settings { it.copy(behavior = f(it.behavior)) }
+    Section(L("Поведение", "Behavior")) {
+        val p = o.prevRestartSec.toInt()
+        SliderRow(if (p == 0) L("«Назад» всегда включает предыдущую песню", "“Previous” always goes to the previous song") else L("«Назад» перезапускает песню после $p с", "“Previous” restarts the song after $p s"),
+            o.prevRestartSec, 0f..15f, 1f) { v -> set { it.copy(prevRestartSec = v) } }
+        Text(L("Применится после перезапуска приложения.", "Applies after restarting the app."), color = Muted, fontSize = 12.sp)
+        Text(L("При запуске очередь с прошлого раза", "At startup, last time's queue"), color = TextC, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val opts = listOf("paused" to L("на паузе", "paused"), "play" to L("сразу играет", "plays right away"), "off" to L("не восстанавливать", "don't restore"))
+            for ((k, name) in opts) Pill(name, primary = o.resumeOnStart == k || (k == "paused" && opts.none { it.first == o.resumeOnStart })) { set { it.copy(resumeOnStart = k) } }
+        }
+        SliderRow(L("Прослушивание засчитывается после ${o.countPlayAfter.toInt()} с", "A play counts after ${o.countPlayAfter.toInt()} s"), o.countPlayAfter, 5f..240f, 5f) { v -> set { it.copy(countPlayAfter = v) } }
+        Text(L("Для «Часто слушаю», истории и умных плейлистов.", "For Most played, history and smart playlists."), color = Muted, fontSize = 12.sp)
+        val def = Behavior(seekStep = o.seekStep, volumeStep = o.volumeStep, singleClickPlay = o.singleClickPlay)
+        if (o != def) Pill(L("Сбросить", "Reset")) { set { def } }
     }
 }

@@ -59,15 +59,18 @@ object PlayerConn {
         )
     }
 
-    /** Queue from last time — paused, at the same position. */
+    /** Queue from last time, at the same position: paused, playing or not at all (Settings → Behavior). */
     private fun restore(c: MediaController) {
         if (c.mediaItemCount > 0) return
+        val mode = Store.lib.value.settings.behavior.resumeOnStart
+        if (mode == "off") return
         val s = Store.lib.value.session
         val items = s.queue.mapNotNull(Store::track).map(Media::item)
         if (items.isEmpty()) return
         c.setMediaItems(items, s.index.coerceIn(0, items.lastIndex), s.positionMs)
         c.shuffleModeEnabled = Store.lib.value.settings.shuffle
         c.prepare()
+        if (mode == "play") c.play()
     }
 
     fun saveSession() {

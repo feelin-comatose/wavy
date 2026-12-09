@@ -1,0 +1,236 @@
+# Customizing Wavy
+
+Everything in Wavy that can be changed, in one place. On the PC, open **Settings** at the bottom
+of the sidebar (or `Ctrl+K` → "Settings"). On the phone, it's the **Settings** tab. Changes apply
+right away and are saved on their own.
+
+Each section below says where it applies: **PC**, **phone**, or both. The PC and the phone keep
+their settings separately (syncing moves playlists and tracks, not settings).
+
+Contents:
+[Language](#language) · [Theme](#theme) · [Look](#look) · [Behavior](#behavior) ·
+[Shuffle](#shuffle) · [Sound](#sound) · [Keys and hotkeys](#keys-and-hotkeys) ·
+[Window and tray](#window-and-tray) · [Overlay](#overlay) · [Discord](#discord) ·
+[Stream](#stream) · [YouTube](#youtube) · [Cache and offline](#cache-and-offline) ·
+[Scrobbling](#scrobbling) · [Anime](#anime) · [Video](#video) · [Sync with the phone](#sync-with-the-phone) ·
+[Spotify](#spotify) · [Own music server](#own-music-server) · [Music folders](#music-folders) ·
+[Addons](#addons) · [Backups](#backups) · [Updates](#updates) · [Where settings live](#where-settings-live)
+
+## Language
+
+**PC, phone.** Russian or English, at the very top of Settings. It switches instantly, without a
+restart. On the PC the tray menu follows after a restart.
+
+## Theme
+
+**PC, phone.**
+
+| Setting | What it does |
+| --- | --- |
+| **Theme** | Dark (the default black and white), Black (AMOLED), Light, Ocean, Sakura, Forest, Amber, Twilight, Neon, Shrine, Mecha, Pastel. The PC and the phone have the same themes. |
+| **Custom accent color** | Replaces the theme's accent (buttons, the playing song, sliders) with any color. On the PC, text on the accent switches between black and white by itself so it stays readable. "Reset" goes back to the theme's own color. The phone has a set of swatches plus a field for any `#rrggbb`. |
+| **Background** | Any picture behind the interface. **Panel opacity** (30–95%) says how much of it shows through; **Blur the picture** makes text over it easier to read (on the phone: Android 12 and newer). |
+
+## Look
+
+**PC; the phone has the options marked "phone too".** New in this version.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Interface size** | 100% | Scales the whole interface from 80% to 160%: text, buttons, covers. Handy on a 4K screen or a small laptop. *Phone too.* |
+| **Compact track list** | Off | Lower rows with smaller covers, so more songs fit on screen. *Phone too.* |
+| **Show in lists: covers / numbers / album / duration** | All on | Turn off the columns you don't need. With numbers off, the playing song still gets its icon. *Phone too, except album* (the phone has no album column). |
+| **In the sidebar** | All shown | Untick sections you never use: Albums, Liked, Recap, Search, For you, Anime, Smart playlists. Library, playlists and Settings always stay. *Phone:* the Anime and Search tabs can be hidden. |
+| **Open at startup** | Library | The page Wavy opens on: Library, Liked, Albums, For you, Anime, Search or Recap. *Phone:* Library, Playlists, Anime or Search. |
+| **Sidebar width** | 232 px | 190–320 px. Wider shows longer playlist names. |
+| **Player shows the time left** | Off | The player shows "-2:31" (time left) instead of the song's length. Clicking (tapping) the time in the player switches it too. *Phone too.* |
+| **Lyrics text size** | 15 | 12–28. The current line is a bit bigger. The phone shows lyrics slightly larger at the same value. *Phone too.* |
+
+**Reset this section** puts every Look option back to its default.
+
+## Behavior
+
+**PC; the phone has the options marked "phone too".** New in this version.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **←/→ seek by** | 5 s | How far the arrow keys jump, 1–60 seconds. |
+| **↑/↓ change the volume by** | 5% | 1–25% per key press. |
+| **"Previous" restarts the song after** | 3 s | Pressing "previous" later than this into a song starts it over; earlier goes to the previous song. **0** means "previous" always goes to the previous song. *Phone too* (applies after restarting the app). |
+| **A song in a list plays on** | Double click | **Single click** plays a song with one click. Select songs with Ctrl/Shift-click or a right click then. |
+| **At startup, last time's queue** | Paused | **Paused**: the queue is back, at the same spot, waiting for play. **Plays right away**: it starts playing. **Don't restore**: Wavy starts with an empty player. *Phone too.* |
+| **A play counts after** | 30 s | How long a song must play to count as a play: for "Most played", history, Recap and smart playlists. 5–240 seconds. Last.fm and ListenBrainz have their own rule (half the song or 4 minutes). *Phone too.* |
+
+## Shuffle
+
+**PC, phone.** How shuffle mixes songs: smart (like Spotify) or plain random, spreading artists
+and albums, randomness, liked or rarely played songs first, recently played last, a new order on
+repeat, where added songs go. It has its own guide: [shuffle.md](shuffle.md).
+
+## Sound
+
+**PC.** The sliders button in the player opens the sound panel.
+
+| Setting | What it does |
+| --- | --- |
+| **Output** | The audio device. "System default" follows Windows. If the chosen device is unplugged, Wavy uses the default until it's back. |
+| **Visualizer** | Spectrum bars in the player while music plays. |
+| **Speed** | 0.5×–2×. The pitch changes with the speed, like nightcore or slowed versions. "Normal" resets it. |
+| **Crossfade** | 0–12 seconds of overlap between songs. Off by default. |
+| **Normalize volume** | Brings quiet songs up and loud ones down, so you don't keep reaching for the volume. |
+| **Equalizer** | 10 bands, ±12 dB, with presets (flat, bass, vocals and others). |
+
+**Sleep timer** (the moon button, PC and phone): stop in 15, 30, 45, 60 or 90 minutes, or after
+the current song.
+
+## Keys and hotkeys
+
+**PC.**
+
+- **Keys in the window:** Space pause · ←/→ seek (step: [Behavior](#behavior)) ·
+  Ctrl+←/→ previous/next song · ↑/↓ volume (step: [Behavior](#behavior)) · M mute · L like ·
+  Q queue · T lyrics · S shuffle · R repeat · Ctrl+F search · Ctrl+K command palette ·
+  Ctrl+Z undo a delete. These are fixed.
+- **Global hotkeys** (Settings → Convenience) work everywhere, also in games: play/pause, next,
+  previous, louder, quieter, like the current song, skip an anime opening (+85 s), mini player,
+  overlay over games, lock/move the overlay. Click a combination and press a
+  new one. Esc cancels, Backspace turns it off, "default" brings the original back. A combination
+  shown in red is taken by another program.
+
+## Window and tray
+
+**PC.** Settings → Convenience.
+
+- **The close button minimizes to tray** (Windows): music keeps playing; quit from the tray menu.
+- **Mini player on top of all windows**: a small always-on-top player. Drag it to move it.
+
+**Phone.** **Mini player over apps**: a floating player over games and other apps while Wavy is
+minimized (Android asks for the permission).
+
+## Overlay
+
+**PC.** Settings → Overlay. "Now playing" for OBS and over games.
+
+| Setting | What it does |
+| --- | --- |
+| **Link for OBS** | Add it in OBS as a Browser Source (500×160; vertical 260×320; with queue or lyrics 260 high). |
+| **OBS style** | Card, Compact, Vertical, Minimal, Text only, Vinyl. Can also be set in the link: `?theme=compact`. |
+| **Show what's next in the queue** / **Lyrics** | Extra lines in the overlay. |
+| **Hide after, sec** | Hides the overlay this many seconds after a song starts (0: always shown). |
+| **Port** | The local port (default 3737). Change it if another program uses it. |
+| **Overlay over games** | The same overlay as a window over games (borderless window mode). **Move/Lock** to place it; Ctrl+Shift+O shows/hides it, Ctrl+Shift+L locks/moves it. |
+
+## Discord
+
+**PC.** Show what you're listening to in your Discord profile. Needs your own Application ID
+from discord.com/developers (its name shows after "Listening to"). **"Open track" button**
+adds a button that opens YouTube tracks.
+
+## Stream
+
+**PC.** For streamers.
+
+- **Twitch chat requests**: viewers request songs with `!sr <link or title>`. Set the channel,
+  the **max length** of a requested song, and how many **!skip votes** skip a song (0 turns
+  voting off; mods and the streamer skip right away). Other commands: `!song`, `!queue`.
+- **Request for channel points**: link a channel-points reward; redeeming it with a song in the
+  text requests that song.
+- **Sign in** lets Wavy reply in chat ("added", `!song`).
+- **Write the current track to a file**: for OBS → Text → "Read from file".
+
+## YouTube
+
+**PC.**
+
+- **YouTube (yt-dlp)**: Wavy downloads yt-dlp on first use. **Update yt-dlp** if YouTube stops
+  playing. **Open the logs folder** has `wavy.log`, useful when reporting a problem.
+- **YouTube 18+ → Cookies from**: Firefox or a `cookies.txt` file, for age-restricted videos.
+  Used only for those.
+- **YouTube Music account**: sign in to get "My wave" and to import your likes and playlists.
+
+## Cache and offline
+
+- **PC, Cache**: downloaded songs are kept for replays. **Limit** (no limit, 1, 2, 5, 10 or
+  20 GB) and **Clear**.
+- **Phone, Offline**: download YouTube songs to the phone (the "Download" button in a playlist);
+  **Delete downloads** frees the space.
+
+## Scrobbling
+
+**PC.** **Last.fm** (your own API key and secret) and **ListenBrainz** (your token). A song
+counts once half of it has played, or 4 minutes. Anime episodes aren't sent.
+
+## Anime
+
+**PC.**
+
+- **Skip openings automatically** (timings from AniSkip).
+- **Offer the next episode** at the ending.
+- **Shikimori** and **AniList**: mark watched episodes in your list.
+
+## Video
+
+**PC.** H.264 plays with the built-in decoder. For HEVC, 10-bit, VP9, AV1 and some audio formats
+Wavy downloads a small ffmpeg once; **Download the decoder now** gets it in advance.
+
+## Sync with the phone
+
+**PC, phone.** Move playlists and YouTube / Spotify tracks between the PC and the phone with the
+`wavy-export.json` file, or **over Wi-Fi** (same network; the phone needs the PC's address and
+PIN). The phone can also act as a **PC remote**.
+
+## Spotify
+
+**PC, phone.** Spotify links work without setup (up to 100 songs from a playlist). For bigger
+playlists add a Client ID and Client Secret from developer.spotify.com.
+
+## Own music server
+
+**PC.** Navidrome, Jellyfin (Subsonic plugin), Airsonic, Gonic and other Subsonic-API servers:
+address, user, password. Only a key derived from the password is stored.
+
+## Music folders
+
+**PC.** New files in these folders join the library by themselves (checked every 5 minutes).
+Songs you delete aren't added back.
+
+## Addons
+
+**PC.** Small programs that extend Wavy. Turn each on or off, see its log, restart it. Writing
+your own: [addons.md](addons.md).
+
+## Backups
+
+**PC.** Once a day Wavy saves playlists, likes, history and settings (the last 14 copies).
+Choose a folder (another drive survives a Windows reinstall), **Back up now**, or **Restore**.
+
+## Updates
+
+**PC, phone.** **Update automatically** (PC) / **Check for updates on launch** (phone).
+
+## Where settings live
+
+- **PC:** `library.json` in the data folder (`%APPDATA%\wavy` on Windows,
+  `~/.local/share/wavy` on Linux), under `settings`. The new groups are `settings.look`,
+  `settings.behavior` and `settings.shuffleOpts`. A missing field takes its default, so older
+  files keep working, and deleting a field resets it.
+- **Phone:** inside the app's own storage.
+- Backups (PC) include settings, so **Restore** brings them back too.
+
+Field names, for editing the file by hand (Wavy must be closed):
+
+| Group | Field | Values |
+| --- | --- | --- |
+| `look` | `uiScale` | 0.8–1.6 |
+| | `compactRows`, `showCovers`, `showNumbers`, `showAlbum`, `showDuration`, `remainingTime` | true / false |
+| | `hiddenNav` | list of `albums`, `liked`, `recap`, `search`, `foryou`, `anime`, `smart` |
+| | `startView` | `library`, `liked`, `albums`, `foryou`, `anime`, `search`, `recap` (phone: `library`, `playlists`, `anime`, `search`) |
+| | `sidebarWidth` | 190–320 |
+| | `lyricsSize` | 12–28 |
+| `behavior` | `seekStep` | 1–60 (seconds) |
+| | `volumeStep` | 1–25 (percent) |
+| | `prevRestartSec` | 0–15 (seconds; 0 = always previous) |
+| | `singleClickPlay` | true / false |
+| | `resumeOnStart` | `paused`, `play`, `off` |
+| | `countPlayAfter` | 5–240 (seconds) |
+| `shuffleOpts` | see [shuffle.md](shuffle.md#where-its-stored) | |

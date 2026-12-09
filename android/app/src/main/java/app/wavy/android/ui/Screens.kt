@@ -122,18 +122,19 @@ fun Empty(title: String, text: String, action: @Composable () -> Unit = {}) {
 @Composable
 fun TrackRow(t: Track, index: Int?, playing: Boolean, onClick: () -> Unit, menu: @Composable (close: () -> Unit) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    val look = Store.lib.collectAsState().value.settings.look
     Row(
-        Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = { open = true }).padding(horizontal = 16.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = { open = true }).padding(horizontal = 16.dp, vertical = if (look.compactRows) 2.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (index != null) Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) {
+        if (index != null && (look.showNumbers || playing)) Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) {
             if (playing) Icon(Icons.Rounded.GraphicEq, null, tint = Accent, modifier = Modifier.size(18.dp))
             else Text("${index + 1}", color = Muted, fontSize = 13.sp)
         }
-        Cover(t.thumb, 48.dp, youtube = !t.isLocal)
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (playing) FontWeight.Bold else FontWeight.Medium, fontSize = 15.sp)
-            Text(listOf(t.artist, fmtTime(t.duration)).filter { it.isNotEmpty() }.joinToString(" · "), color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (look.showCovers) Cover(t.thumb, if (look.compactRows) 36.dp else 48.dp, youtube = !t.isLocal)
+        Column(Modifier.weight(1f).padding(start = if (look.showCovers || index != null) 12.dp else 0.dp)) {
+            Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (playing) FontWeight.Bold else FontWeight.Medium, fontSize = if (look.compactRows) 14.sp else 15.sp)
+            Text(listOf(t.artist, if (look.showDuration) fmtTime(t.duration) else "").filter { it.isNotEmpty() }.joinToString(" · "), color = Muted, fontSize = if (look.compactRows) 12.sp else 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box {
             IconButton(onClick = { open = true }) { Icon(Icons.Rounded.MoreVert, L("Ещё", "More"), tint = Muted) }

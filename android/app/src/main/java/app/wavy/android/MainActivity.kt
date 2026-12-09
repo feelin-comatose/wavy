@@ -104,7 +104,7 @@ class MainActivity : ComponentActivity() {
         if (Store.lib.value.settings.autoUpdate) AppState.checkUpdate(manual = false)
         handleIntent(intent)
         AppState.micRequest = ::shazam
-        setContent { WavyTheme { Root() } }
+        setContent { WavyTheme { Scaled { Root() } } }
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handleIntent(intent) }
@@ -154,7 +154,8 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Root() {
-        var tab by rememberSaveable { mutableStateOf(0) }
+        val look0 = Store.lib.value.settings.look
+        var tab by rememberSaveable { mutableStateOf(when (look0.startView) { "playlists" -> 1; "anime" -> 2; "search" -> 3; else -> 0 }.let { if (it == 2 && "anime" in look0.hiddenNav || it == 3 && "search" in look0.hiddenNav) 0 else it }) }
         var openPlaylist by rememberSaveable { mutableStateOf<String?>(null) }
         var openAnime by rememberSaveable { mutableStateOf<String?>(null) }
         val shazamOpen by AppState.shazamOpen.collectAsState()
@@ -199,7 +200,9 @@ class MainActivity : ComponentActivity() {
                         MiniPlayer { full = true }
                         NavigationBar(containerColor = Bg3) {
                             val items = listOf(L("Библиотека", "Library") to Icons.Rounded.LibraryMusic, L("Плейлисты", "Playlists") to Icons.AutoMirrored.Rounded.QueueMusic, L("Аниме", "Anime") to Icons.Rounded.LiveTv, L("Поиск", "Search") to Icons.Rounded.Search, L("Настройки", "Settings") to Icons.Rounded.Settings)
+                            val hidden = bgSet.look.hiddenNav
                             items.forEachIndexed { i, (label, icon) ->
+                                if (i == 2 && "anime" in hidden || i == 3 && "search" in hidden) return@forEachIndexed
                                 NavigationBarItem(tab == i, { tab = i; if (i == 1) openPlaylist = null; if (i == 2) openAnime = null }, { Icon(icon, label) }, label = { Text(label, maxLines = 1, fontSize = 11.sp) },
                                     colors = NavigationBarItemDefaults.colors(selectedIconColor = Bg, indicatorColor = TextC, unselectedIconColor = Muted, unselectedTextColor = Muted))
                             }
@@ -230,4 +233,12 @@ class MainActivity : ComponentActivity() {
         addTo?.let { ids -> AddToPlaylistDialog(ids) { addTo = null } }
         if (shazamOpen) ShazamDialog { AppState.shazamOpen.value = false; AppState.shazam.value = AppState.Shz.Idle }
     }
+}
+
+/** Settings → Look → interface size: everything (dp and sp) scales together. */
+@Composable
+private fun Scaled(content: @Composable () -> Unit) {
+    val scale = Store.lib.collectAsState().value.settings.look.uiScale.coerceIn(0.8f, 1.6f)
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density * scale, d.fontScale), content = content)
 }

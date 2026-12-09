@@ -67,6 +67,66 @@ impl Default for OverlayWindowSettings { fn default() -> Self { Self { visible: 
 #[serde(rename_all = "camelCase", default)]
 pub struct WatchFolder { pub path: String, pub last_scan: u64 }
 
+/// Settings → Look. Mirrored (partly) in android `data/Models.kt` `Look`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Look {
+    /// Interface size, 0.8–1.6 (1 — normal).
+    pub ui_scale: f32,
+    /// Lower track rows with smaller covers: more songs on screen.
+    pub compact_rows: bool,
+    /// Track lists: covers, the "#" column, the album column, the duration column.
+    pub show_covers: bool,
+    pub show_numbers: bool,
+    pub show_album: bool,
+    pub show_duration: bool,
+    /// Sidebar sections not shown: albums, liked, recap, search, foryou, anime, smart (Android: anime, search).
+    pub hidden_nav: Vec<String>,
+    /// The page opened at startup: library, albums, liked, recap, search, foryou, anime (Android: library, playlists, anime, search).
+    pub start_view: String,
+    /// Sidebar width, 190–320 px.
+    pub sidebar_width: f32,
+    /// The player shows the time left ("-2:31") instead of the length.
+    pub remaining_time: bool,
+    /// Lyrics text size, 12–28 (the current line is a bit bigger).
+    pub lyrics_size: f32,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Look { ui_scale: 1.0, compact_rows: false, show_covers: true, show_numbers: true, show_album: true, show_duration: true,
+            hidden_nav: Vec::new(), start_view: "library".into(), sidebar_width: 232.0, remaining_time: false, lyrics_size: 15.0 }
+    }
+}
+
+impl Look {
+    pub fn hidden(&self, section: &str) -> bool { self.hidden_nav.iter().any(|x| x == section) }
+}
+
+/// Settings → Behavior. Mirrored (partly) in android `data/Models.kt` `Behavior`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Behavior {
+    /// ←/→ seek by this many seconds (1–60).
+    pub seek_step: f32,
+    /// ↑/↓ change the volume by this many percent (1–25).
+    pub volume_step: f32,
+    /// "Previous" past this many seconds of a song restarts it; earlier goes to the previous song. 0 — always the previous song.
+    pub prev_restart_sec: f32,
+    /// One click on a song plays it (otherwise a double click; one click selects).
+    pub single_click_play: bool,
+    /// The queue from last time at startup: "paused" | "play" | "off" (start empty).
+    pub resume_on_start: String,
+    /// A play counts (Most played, history, Recap, smart playlists) after this many seconds (5–240).
+    pub count_play_after: f32,
+}
+
+impl Default for Behavior {
+    fn default() -> Self {
+        Behavior { seek_step: 5.0, volume_step: 5.0, prev_restart_sec: 3.0, single_click_play: false, resume_on_start: "paused".into(), count_play_after: 30.0 }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -74,6 +134,10 @@ pub struct Settings {
     pub shuffle: bool,
     /// How shuffle orders songs (docs/shuffle.md).
     pub shuffle_opts: crate::shuffle::ShuffleOpts,
+    /// How the interface looks: size, lists, sidebar (docs/customization.md).
+    pub look: Look,
+    /// Small behaviors: key steps, "previous", clicks, startup, play counting (docs/customization.md).
+    pub behavior: Behavior,
     pub repeat: String, // off | all | one
     pub discord: DiscordSettings,
     pub overlay: OverlaySettings,
@@ -158,7 +222,7 @@ pub struct Settings {
 }
 impl Default for Settings {
     fn default() -> Self {
-        Self { volume: 0.8, shuffle: false, shuffle_opts: Default::default(), repeat: "off".into(), discord: Default::default(), overlay: Default::default(), overlay_window: Default::default(), auto_update: true, lang: "ru".into(), theme: "dark".into(), accent: String::new(), background: String::new(), background_dim: 0.75, background_blur: false, addons: Vec::new(), audio_device: String::new(), watch_folders: Vec::new(), visualizer: true, romaji: false, spotify: Default::default(), sort: HashMap::new(), last_build: None, mini: false, mini_pos: None, close_to_tray: false, speed: 1.0, crossfade: 0.0, normalize: false, eq_on: false, eq: [0.0; 10], anime_autoskip: false, anime_next: true, shiki: Default::default(), twitch_channel: String::new(), twitch_sr: false, twitch_max_min: 10, twitch_account: Default::default(), twitch_skip_votes: 3, twitch_reward: String::new(), now_playing_file: false, cache_limit_gb: 0, wifi_sync: false, wifi_pin: String::new(), yt_cookies: String::new(), yt_account: false, hotkeys: HashMap::new(), lastfm: Default::default(), listenbrainz: Default::default(), anilist: Default::default(), subsonic: Default::default(), backup_dir: String::new(), last_backup: 0 }
+        Self { volume: 0.8, shuffle: false, shuffle_opts: Default::default(), look: Default::default(), behavior: Default::default(), repeat: "off".into(), discord: Default::default(), overlay: Default::default(), overlay_window: Default::default(), auto_update: true, lang: "ru".into(), theme: "dark".into(), accent: String::new(), background: String::new(), background_dim: 0.75, background_blur: false, addons: Vec::new(), audio_device: String::new(), watch_folders: Vec::new(), visualizer: true, romaji: false, spotify: Default::default(), sort: HashMap::new(), last_build: None, mini: false, mini_pos: None, close_to_tray: false, speed: 1.0, crossfade: 0.0, normalize: false, eq_on: false, eq: [0.0; 10], anime_autoskip: false, anime_next: true, shiki: Default::default(), twitch_channel: String::new(), twitch_sr: false, twitch_max_min: 10, twitch_account: Default::default(), twitch_skip_votes: 3, twitch_reward: String::new(), now_playing_file: false, cache_limit_gb: 0, wifi_sync: false, wifi_pin: String::new(), yt_cookies: String::new(), yt_account: false, hotkeys: HashMap::new(), lastfm: Default::default(), listenbrainz: Default::default(), anilist: Default::default(), subsonic: Default::default(), backup_dir: String::new(), last_backup: 0 }
     }
 }
 
@@ -710,6 +774,15 @@ mod sort_tests {
         // an old library without shuffleOpts loads with the defaults; one option changes, the rest stay
         let old: Settings = serde_json::from_value(serde_json::json!({ "shuffle": true })).unwrap();
         assert_eq!(old.shuffle_opts, crate::shuffle::ShuffleOpts::default());
+        assert_eq!((old.look, old.behavior), (Look::default(), Behavior::default()));
+        // a list setting is replaced on merge, not appended to (so a section can be shown again)
+        let mut st = Store { file: std::env::temp_dir().join(format!("wavy-look-{}.json", std::process::id())), lib: Library::default() };
+        st.patch_settings(&serde_json::json!({ "look": { "hiddenNav": ["anime", "recap"], "uiScale": 1.2 } }));
+        st.patch_settings(&serde_json::json!({ "look": { "hiddenNav": ["recap"] } }));
+        assert_eq!(st.lib.settings.look.hidden_nav, vec!["recap".to_string()]);
+        assert!(st.lib.settings.look.hidden("recap") && !st.lib.settings.look.hidden("anime"));
+        assert_eq!(st.lib.settings.look.ui_scale, 1.2);
+        let _ = std::fs::remove_file(&st.file);
         let mut s = Store { file: std::env::temp_dir().join(format!("wavy-shuf-{}.json", std::process::id())), lib: Library::default() };
         s.patch_settings(&serde_json::json!({ "shuffleOpts": { "favor": "liked", "recentHours": 6 } }));
         let o = &s.lib.settings.shuffle_opts;

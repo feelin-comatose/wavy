@@ -184,7 +184,10 @@ fun FullPlayer(onClose: () -> Unit) {
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(fmtTime(((drag?.times(dur)?.toLong()) ?: pos) / 1000.0), color = Muted, fontSize = 12.sp)
-                Text(fmtTime(dur / 1000.0), color = Muted, fontSize = 12.sp)
+                // tap the length to switch to the time left and back
+                val left = Store.lib.collectAsState().value.settings.look.remainingTime
+                Text(if (left && dur > 0) "-" + fmtTime((dur - ((drag?.times(dur)?.toLong()) ?: pos)).coerceAtLeast(0) / 1000.0) else fmtTime(dur / 1000.0), color = Muted, fontSize = 12.sp,
+                    modifier = Modifier.clickable { Store.settings { it.copy(look = it.look.copy(remainingTime = !left)) } })
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ PlayerConn.setShuffle(!st.shuffle) }) { Icon(Icons.Rounded.Shuffle, L("Перемешать", "Shuffle"), tint = if (st.shuffle) Accent else Muted) }
@@ -261,6 +264,7 @@ fun LyricsView(id: String, posMs: Long) {
     val s = st?.takeIf { it.id == id }
     val text = s?.text
     val list = rememberLazyListState()
+    val lsz = Store.lib.collectAsState().value.settings.look.lyricsSize.coerceIn(12f, 28f) + 4
     when {
         s == null || (text == null && s.error == null) -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Accent) }
         s.error != null -> Empty(L("Текст не загрузился", "Lyrics didn't load"), s.error)
@@ -272,13 +276,13 @@ fun LyricsView(id: String, posMs: Long) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 24.dp), state = list) {
                 itemsIndexed(text.synced) { i, (t, line) ->
                     Text(line.ifEmpty { "♪" }, Modifier.fillMaxWidth().clickable { PlayerConn.seek((t * 1000).toLong()) }.padding(vertical = 8.dp),
-                        fontSize = if (i == cur) 22.sp else 19.sp, fontWeight = if (i == cur) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = if (i == cur) (lsz + 3).sp else lsz.sp, fontWeight = if (i == cur) FontWeight.Bold else FontWeight.Medium,
                         color = if (i == cur) TextC else if (i < cur) Muted.copy(alpha = 0.6f) else Muted)
                 }
             }
         }
         else -> LazyColumn(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
-            itemsIndexed(text.plain.lines()) { _, line -> Text(line, Modifier.padding(vertical = 4.dp), fontSize = 18.sp, color = TextC) }
+            itemsIndexed(text.plain.lines()) { _, line -> Text(line, Modifier.padding(vertical = 4.dp), fontSize = (lsz - 1).sp, color = TextC) }
         }
     }
 }

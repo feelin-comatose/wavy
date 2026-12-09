@@ -65,7 +65,7 @@ object AppState {
                     // "after this track": once it finishes, pause before the next one
                     if ((sleep.value as? Sleep.EndOf)?.id == prev && prev != null) { PlayerConn.pause(); sleep.value = null; say(L("Таймер сна: трек доиграл, спокойной ночи", "Sleep timer: the track finished, good night")) }
                 }
-                if (st.isPlaying && id != null && counted != id && PlayerConn.position() > 30_000 && Store.lib.value.tracks.containsKey(id)) { Store.countPlay(id); counted = id }
+                if (st.isPlaying && id != null && counted != id && PlayerConn.position() > (Store.lib.value.settings.behavior.countPlayAfter.coerceIn(5f, 240f) * 1000).toLong() && Store.lib.value.tracks.containsKey(id)) { Store.countPlay(id); counted = id }
                 val s = sleep.value
                 if (s is Sleep.At && System.currentTimeMillis() >= s.ms) { PlayerConn.pause(); sleep.value = null; say(L("Таймер сна: спокойной ночи", "Sleep timer: good night")) }
             }

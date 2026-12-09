@@ -117,6 +117,8 @@ class PlaybackService : MediaSessionService() {
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true) // headphones unplugged — pause
             .setWakeMode(C.WAKE_MODE_NETWORK)
+            // "previous" past N seconds restarts the song (Settings → Behavior; 0 — always the previous song)
+            .setMaxSeekToPreviousPositionMs(Store.lib.value.settings.behavior.prevRestartSec.let { if (it <= 0f) Long.MAX_VALUE else (it * 1000).toLong() })
             .build()
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
