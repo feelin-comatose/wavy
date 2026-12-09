@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">Что играет: обложка, название, кнопки и сердечко</string>
+    <string name="widget_preview_title">Wavy</string>
+    <string name="widget_nothing">Ничего не играет</string>
+    <string name="widget_open">Открыть Wavy</string>
+    <string name="widget_play">Играть/пауза</string>
+    <string name="widget_prev">Назад</string>
+    <string name="widget_next">Вперёд</string>
+    <string name="widget_like">В «Любимое»</string>
+</resources>

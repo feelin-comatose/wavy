@@ -22,6 +22,7 @@ import app.wavy.android.MainActivity
 import app.wavy.android.data.Store
 import app.wavy.android.net.Http
 import app.wavy.android.overlay.FloatingBubble
+import app.wavy.android.widget.WidgetView
 import app.wavy.android.yt.YouTube
 
 /**
@@ -31,6 +32,12 @@ import app.wavy.android.yt.YouTube
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PlaybackService : MediaLibraryService() {
+    companion object {
+        @Volatile private var instance: PlaybackService? = null
+        /** The session's player while the service runs (for the home-screen widget, same process; main thread only). */
+        val player: Player? get() = instance?.session?.player
+    }
+
     private var session: MediaLibrarySession? = null
     private var bubble: FloatingBubble? = null
     private var errorsInRow = 0
@@ -143,6 +150,10 @@ class PlaybackService : MediaLibraryService() {
                     && prev == tl.getLastWindowIndex(true) && playingIdx == tl.getFirstWindowIndex(true)) reshuffle(player, avoidSecond = prev)
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying) errorsInRow = 0 }
+            override fun onEvents(p: Player, events: Player.Events) {
+                if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED))
+                    WidgetView.render(this@PlaybackService)
+            }
             override fun onShuffleModeEnabledChanged(on: Boolean) { if (on) reshuffle(player) }
             override fun onTimelineChanged(timeline: Timeline, reason: Int) {
                 if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
@@ -156,6 +167,8 @@ class PlaybackService : MediaLibraryService() {
             .setSessionActivity(open)
             .build()
         bubble = FloatingBubble(this, player)
+        instance = this
+        WidgetView.render(this)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
@@ -169,6 +182,8 @@ class PlaybackService : MediaLibraryService() {
         bubble?.release()
         session?.run { player.release(); release() }
         session = null
+        instance = null
+        WidgetView.render(this)
         super.onDestroy()
     }
 }

@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home-screen player, one row tall: cover, title and the buttons side by side. Same ids as widget_player.xml. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <ImageView
+        android:id="@+id/w_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_bg"
+        android:tint="#FF101013"
+        android:importantForAccessibility="no" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="4dp"
+        android:paddingBottom="6dp">
+
+        <ImageView
+            android:id="@+id/w_cover"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:maxWidth="56dp"
+            android:maxHeight="56dp"
+            android:adjustViewBounds="true"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_cover_placeholder"
+            android:contentDescription="@string/widget_open" />
+
+        <LinearLayout
+            android:id="@+id/w_texts"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/w_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/widget_preview_title"
+                android:textColor="#FFE4E4E8"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/w_artist"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/widget_nothing"
+                android:textColor="#FF7A7A86"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/w_prev"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:padding="6dp"
+            android:src="@drawable/ic_w_prev"
+            android:tint="#FFE4E4E8"
+            android:contentDescription="@string/widget_prev" />
+
+        <FrameLayout
+            android:id="@+id/w_play"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:contentDescription="@string/widget_play">
+
+            <ImageView
+                android:id="@+id/w_play_bg"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:src="@drawable/widget_circle"
+                android:tint="#FFF4F4F5"
+                android:importantForAccessibility="no" />
+
+            <ImageView
+                android:id="@+id/w_play_icon"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:padding="8dp"
+                android:src="@drawable/ic_w_play"
+                android:tint="#FF101013"
+                android:importantForAccessibility="no" />
+        </FrameLayout>
+
+        <ImageView
+            android:id="@+id/w_next"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:padding="6dp"
+            android:src="@drawable/ic_w_next"
+            android:tint="#FFE4E4E8"
+            android:contentDescription="@string/widget_next" />
+
+        <ImageView
+            android:id="@+id/w_like"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:padding="7dp"
+            android:src="@drawable/ic_w_heart_outline"
+            android:tint="#FF7A7A86"
+            android:contentDescription="@string/widget_like" />
+    </LinearLayout>
+</FrameLayout>
