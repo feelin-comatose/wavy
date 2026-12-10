@@ -111,7 +111,7 @@ pub fn read_track(file: &Path, covers: &Path) -> Track {
         video: VIDEO_EXT.contains(&ext(file).as_str()),
         anime: None,
         episode: None,
-        offset: 0.0,
+        offset: 0.0, genre: String::new(), year: 0,
     };
     if crate::media::is_mkv(file) { t.duration = crate::media::duration_of(file).unwrap_or(0.0); }
     if ext(file) == "dsf" { t.duration = dsf_duration(file).unwrap_or(0.0); }
@@ -121,6 +121,8 @@ pub fn read_track(file: &Path, covers: &Path) -> Track {
             if let Some(v) = tag.title() { if !v.trim().is_empty() { t.title = v.into_owned(); } }
             if let Some(v) = tag.artist() { if !v.trim().is_empty() { t.artist = v.into_owned(); } }
             if let Some(v) = tag.album() { t.album = v.into_owned(); }
+            if let Some(v) = tag.genre() { t.genre = clean_genre(&v); }
+            if let Some(d) = tag.date() { t.year = d.year as u32; }
             if let Some(pic) = tag.pictures().first() {
                 let data = pic.data();
                 let ext = if pic.mime_type().is_some_and(|m| m.as_str().contains("png")) { "png" } else { "jpg" };
@@ -137,6 +139,13 @@ pub fn read_track(file: &Path, covers: &Path) -> Track {
     t
 }
 
+/// Genre and year from a file's tags (for songs imported before Wavy read them).
+pub fn genre_year(file: &Path) -> Option<(String, u32)> {
+    let tagged = lofty::read_from_path(file).ok()?;
+    let tag = tagged.primary_tag().or_else(|| tagged.first_tag())?;
+    Some((tag.genre().map(|g| clean_genre(&g)).unwrap_or_default(), tag.date().map(|d| d.year as u32).unwrap_or(0)))
+}
+
 /// DSD Stream File: the "fmt " chunk holds the sample rate and the sample count per channel.
 fn dsf_duration(file: &Path) -> Option<f64> {
     use std::io::Read;
@@ -146,6 +155,17 @@ fn dsf_duration(file: &Path) -> Option<f64> {
     let rate = u32::from_le_bytes(h[56..60].try_into().ok()?) as f64;
     let count = u64::from_le_bytes(h[64..72].try_into().ok()?) as f64;
     (rate > 0.0).then(|| count / rate)
+}
+
+/// ID3v1-style genres come as "(17)" or "17" — the number's name; several genres ("Rock; Pop", "Rock\0Pop") keep the first.
+pub fn clean_genre(g: &str) -> String {
+    const ID3: [&str; 80] = ["Blues", "Classic Rock", "Country", "Dance", "Disco", "Funk", "Grunge", "Hip-Hop", "Jazz", "Metal", "New Age", "Oldies", "Other", "Pop", "R&B", "Rap", "Reggae", "Rock", "Techno", "Industrial",
+        "Alternative", "Ska", "Death Metal", "Pranks", "Soundtrack", "Euro-Techno", "Ambient", "Trip-Hop", "Vocal", "Jazz+Funk", "Fusion", "Trance", "Classical", "Instrumental", "Acid", "House", "Game", "Sound Clip", "Gospel", "Noise",
+        "Alternative Rock", "Bass", "Soul", "Punk", "Space", "Meditative", "Instrumental Pop", "Instrumental Rock", "Ethnic", "Gothic", "Darkwave", "Techno-Industrial", "Electronic", "Pop-Folk", "Eurodance", "Dream", "Southern Rock", "Comedy", "Cult", "Gangsta",
+        "Top 40", "Christian Rap", "Pop/Funk", "Jungle", "Native American", "Cabaret", "New Wave", "Psychedelic", "Rave", "Showtunes", "Trailer", "Lo-Fi", "Tribal", "Acid Punk", "Acid Jazz", "Polka", "Retro", "Musical", "Rock & Roll", "Hard Rock"];
+    let first = g.split(['\0', ';', '/']).map(str::trim).find(|s| !s.is_empty()).unwrap_or("");
+    let num = first.trim_start_matches('(').split(')').next().unwrap_or("");
+    match num.parse::<usize>() { Ok(n) if first.starts_with('(') || first == num => ID3.get(n).map(|s| s.to_string()).unwrap_or_default(), _ => first.to_string() }
 }
 
 pub struct ImportResult {
@@ -199,6 +219,17 @@ pub fn import_paths(paths: &[PathBuf], covers: &Path, mut progress: impl FnMut(u
 #[cfg(test)]
 mod watch_tests {
     use super::*;
+
+    #[test]
+    fn genres() {
+        assert_eq!(clean_genre("(17)"), "Rock");
+        assert_eq!(clean_genre("13"), "Pop");
+        assert_eq!(clean_genre("Rock; Pop"), "Rock");
+        assert_eq!(clean_genre("J-Pop\0Anime"), "J-Pop");
+        assert_eq!(clean_genre("  Drum & Bass "), "Drum & Bass");
+        assert_eq!(clean_genre(""), "");
+        assert_eq!(clean_genre("(999)"), "");
+    }
 
     #[test]
     fn replaygain_values() {

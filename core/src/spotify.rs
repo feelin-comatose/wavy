@@ -250,7 +250,7 @@ pub fn from_candidate(c: &Track, t: &SpTrack) -> Track {
         album: if t.album.is_empty() { c.album.clone() } else { t.album.clone() },
         duration: if t.duration > 0.0 { t.duration } else { c.duration },
         added_at: now_ms(),
-        video: false, anime: None, episode: None, offset: 0.0,
+        video: false, anime: None, episode: None, offset: 0.0, genre: String::new(), year: 0,
     }
 }
 

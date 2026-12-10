@@ -91,7 +91,7 @@ pub fn song_track(s: &Server, v: &Value) -> Track {
         url: Some(format!("subsonic:{id}.{suffix}")),
         title: v["title"].as_str().unwrap_or("").into(), artist: v["artist"].as_str().unwrap_or("").into(),
         album: v["album"].as_str().unwrap_or("").into(), duration: v["duration"].as_f64().unwrap_or(0.0),
-        cover, added_at: now_ms(), video: false, anime: None, episode: None, offset: 0.0,
+        cover, added_at: now_ms(), video: false, anime: None, episode: None, offset: 0.0, genre: String::new(), year: 0,
     }
 }
 

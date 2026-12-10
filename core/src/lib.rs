@@ -6,6 +6,7 @@ pub mod addons;
 pub mod radio;
 pub mod recs;
 pub mod romaji;
+pub mod rules;
 pub mod anilist;
 pub mod artist;
 pub mod autoeq;
@@ -79,7 +80,14 @@ pub struct Track {
     /// seconds; `duration` is its length. 0 for ordinary files.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub offset: f64,
+    /// From the file's tags (local files), for browsing and smart playlists.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub genre: String,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub year: u32,
 }
+
+fn is_zero_u32(v: &u32) -> bool { *v == 0 }
 
 fn is_zero(v: &f64) -> bool { *v == 0.0 }
 

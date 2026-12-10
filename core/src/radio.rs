@@ -81,7 +81,7 @@ pub fn station_track(page_url: &str, st: &Station) -> Track {
         url: Some(page_url.trim().to_string()),
         title: if st.name.is_empty() { host } else { st.name.clone() },
         artist: "Radio".into(), album: String::new(), duration: 0.0, cover: None, added_at: now_ms(),
-        video: false, anime: None, episode: None, offset: 0.0,
+        video: false, anime: None, episode: None, offset: 0.0, genre: String::new(), year: 0,
     }
 }
 

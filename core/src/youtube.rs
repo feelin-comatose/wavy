@@ -406,7 +406,7 @@ fn to_track(e: &Value, parent: &Value, is_music: bool) -> Track {
             url: Some(format!("{host}/watch?v={id}")),
             cover: Some(format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg")),
             video_id: Some(id), title, artist: if artist.is_empty() { "YouTube".into() } else { artist },
-            album, duration, added_at: now_ms(), video: false, anime: None, episode: None, offset: 0.0,
+            album, duration, added_at: now_ms(), video: false, anime: None, episode: None, offset: 0.0, genre: String::new(), year: 0,
         };
     }
     let url = s(e, "webpage_url").or_else(|| s(e, "url")).or_else(|| s(parent, "webpage_url")).unwrap_or_default();
@@ -415,7 +415,7 @@ fn to_track(e: &Value, parent: &Value, is_music: bool) -> Track {
         id: format!("ext_{}", sha16(url.as_bytes())), kind: "stream".into(), path: None, video_id: None,
         title: if title.is_empty() { url.clone() } else { title }, url: Some(url),
         artist: if artist.is_empty() { s(e, "extractor_key").unwrap_or_else(|| "Stream".into()) } else { artist },
-        album, duration, cover, added_at: now_ms(), video: false, anime: None, episode: None, offset: 0.0,
+        album, duration, cover, added_at: now_ms(), video: false, anime: None, episode: None, offset: 0.0, genre: String::new(), year: 0,
     }
 }
 
@@ -477,6 +477,6 @@ pub(crate) fn ytm_track(t: rustypipe::model::TrackItem) -> Track {
         url: Some(format!("https://music.youtube.com/watch?v={}", t.id)), cover: Some(cover),
         title: t.name, artist: t.artists.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", "),
         album: t.album.map(|a| a.name).unwrap_or_default(), duration: t.duration.unwrap_or(0) as f64,
-        video_id: Some(t.id), added_at: now_ms(), video: false, anime: None, episode: None, offset: 0.0,
+        video_id: Some(t.id), added_at: now_ms(), video: false, anime: None, episode: None, offset: 0.0, genre: String::new(), year: 0,
     }
 }

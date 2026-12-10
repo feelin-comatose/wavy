@@ -75,7 +75,8 @@ All builds are on the [Releases](https://github.com/feelin-comatose/wavy/release
   - **"My wave"** in the sidebar: endless YouTube Music radio based on your likes and history, without what's already in your library; the queue keeps filling itself;
   - **import of likes** (the "YouTube Music likes" playlist) and **saved playlists**; importing again updates them.
   Wavy is an unofficial client: the risk of an account ban is small but not zero, so a secondary account is safer.
-- **Smart playlists**: top of the week and month, "On repeat", "Forgotten favorites" (likes you haven't played for a month), "Fresh", "Never played". They build themselves; any of them can be saved as a copy.
+- **Smart playlists**: top of the week and month, "On repeat", "Forgotten favorites" (likes you haven't played for a month), "Fresh", "Never played". They build themselves; any of them can be saved as a copy. Build your own from rules too: genre, year, artist, album, plays, when a song was added or last played, length, liked, source; match all or any; sort and cap the list.
+- **Genres and decades**: browse your files by the genre and year in their tags. Artist pages also include songs where the artist is featured ("A feat. B", "A, B").
 - **Last.fm**: scrobbling and "now playing" (your own Last.fm API key, sign-in through the Last.fm page).
 - **ListenBrainz**: the open alternative to Last.fm. Paste your token from listenbrainz.org/settings into Settings → ListenBrainz; both services can be on at once.
 - **Recap image**: a 1080×1350 PNG for social media with hours of music and your top tracks and artists.

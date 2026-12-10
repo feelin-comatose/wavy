@@ -29,6 +29,7 @@ mod hifi;
 mod wasapi;
 mod listen;
 mod gapless;
+mod smart;
 use theme::p as th;
 
 use eframe::egui::{self, Align, Align2, Color32, ColorImage, CornerRadius, FontId, Id, Layout, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, TextureOptions, Vec2};
@@ -59,7 +60,9 @@ enum Sleep { At(Instant), EndOfTrack }
 #[derive(Clone, PartialEq)]
 enum View { Library, Albums, Album(String), Artists, /** "UC…" channel id or "?Name" (artist.rs) */ Artist(String), Liked, Stats, Playlist(String), Search, ForYou, Anime, AnimeTitle(String), Smart(String), Docs(String),
     /// local files by folder ("" — the top); podcasts; one podcast (id)
-    Folder(String), Podcasts, Podcast(String) }
+    Folder(String), Podcasts, Podcast(String),
+    /// genres and decades of the library (smart.rs)
+    Genres }
 
 #[derive(Clone)]
 enum ShazamState { Listening, Found(Found), NotFound, Error(String), Adding }
@@ -163,6 +166,8 @@ enum Modal {
     /// changes between builds: (from, to, downloaded list)
     WhatsNew { from: u32, to: u32, items: Option<Result<Vec<(String, String)>, String>> },
     EditTrack { id: String, title: String, artist: String, album: String },
+    /// a user's smart playlist being built or edited (smart.rs)
+    SmartEdit(wavy_core::rules::SmartList),
     Dupes { groups: Vec<Vec<String>> },
     Folder { id: String, name: String },
     /// Spotify tracks not found on YouTube: (playlist to add to; tracks)
@@ -187,6 +192,8 @@ enum PickTarget {
 enum Act {
     /// podcasts (podcasts.rs); tags, covers and editing many tracks (tagfix.rs)
     Pod(podcasts::PodAct), Tag(tagfix::TagAct),
+    /// a user's smart playlist saved; deleted (smart.rs)
+    SmartSave(wavy_core::rules::SmartList), SmartDelete(String),
     /// headphone correction, exclusive output (hifi.rs)
     Hifi(hifi::Cmd),
     /// own background picture: choose one (dialog), remove it
@@ -485,6 +492,7 @@ impl App {
 
         let cache = dir.join("cache");
         std::thread::spawn({ let c = cache.clone(); move || trim_cache(&c, 1_500_000_000, 1_000_000_000) });
+        let refresh = store.tags_to_refresh();
 
         let (media_tx, media_rx) = channel();
         let media = media::Media::new(cc, media_tx);
@@ -529,6 +537,7 @@ impl App {
         app.load_background(&ctx);
         app.start_addons();
         app.backfill_english();
+        app.backfill_tags(refresh);
         // "Open with Wavy"
         let args: Vec<PathBuf> = std::env::args().skip(1).map(PathBuf::from).filter(|p| p.exists()).collect();
         if !args.is_empty() { app.apply(Act::ImportPaths(args, None), &ctx); }
@@ -622,7 +631,7 @@ impl App {
             View::Liked => s.lib.liked.iter().filter(|t| s.lib.tracks.contains_key(*t)).cloned().collect(),
             View::Playlist(id) => s.lib.playlists.iter().find(|p| &p.id == id).map(|p| p.track_ids.iter().filter(|t| s.lib.tracks.contains_key(*t)).cloned().collect()).unwrap_or_default(),
             View::Search => return self.results.iter().map(|t| t.id.clone()).collect(),
-            View::Anime | View::AnimeTitle(_) | View::Stats | View::ForYou | View::Albums | View::Docs(_) | View::Artists | View::Artist(_) | View::Folder(_) | View::Podcasts | View::Podcast(_) => return vec![],
+            View::Anime | View::AnimeTitle(_) | View::Stats | View::ForYou | View::Albums | View::Docs(_) | View::Artists | View::Artist(_) | View::Folder(_) | View::Podcasts | View::Podcast(_) | View::Genres => return vec![],
             // album order (track numbers), only filtered
             View::Album(key) => {
                 let q = self.filter.trim().to_lowercase();
@@ -1106,6 +1115,15 @@ impl App {
                 if ids.is_empty() { self.view = View::Playlist(p.id); } else { self.toast(lf!("Плейлист «{name}» создан", "Playlist “{name}” created"), false); }
             }
             Act::Rename(id, name) => self.store.lock().unwrap().rename_playlist(&id, &name),
+            Act::SmartSave(l) => {
+                let id = l.id.clone();
+                self.store.lock().unwrap().save_smart(l);
+                self.view = View::Smart(format!("custom:{id}"));
+            }
+            Act::SmartDelete(id) => {
+                self.store.lock().unwrap().delete_smart(&id);
+                if self.view == View::Smart(format!("custom:{id}")) { self.view = View::Library; }
+            }
             Act::DeletePlaylist(id) => {
                 let r = self.store.lock().unwrap().delete_playlist(&id);
                 let name = r.playlists.first().map(|p| p.1.name.clone()).unwrap_or_default();
@@ -2463,11 +2481,12 @@ impl App {
             if nav(ui, label, self.wave_on, None).on_hover_text(l!("Бесконечное радио YouTube Music по твоим лайкам и истории", "Endless YouTube Music radio from your likes and history")).clicked() { acts.push(Act::Wave(false)); }
         }
         // smart playlists — built automatically from listening history
-        let smart_open = matches!(self.view, View::Smart(_));
+        let smart_open = matches!(self.view, View::Smart(_) | View::Genres);
         if !look.hidden("smart") { egui::CollapsingHeader::new(RichText::new(l!("\u{E5FE}  Умные плейлисты", "\u{E5FE}  Smart playlists")).color(if smart_open { th().text } else { th().muted })).id_salt("smart").default_open(smart_open).show(ui, |ui| {
             for (rule, name, hint) in wavy_core::store::SMART {
                 if nav(ui, wavy_core::i18n::tr(name), self.view == View::Smart(rule.to_string()), None).on_hover_text(wavy_core::i18n::tr(hint)).clicked() { acts.push(Act::View(View::Smart(rule.to_string()))); }
             }
+            self.smart_sidebar(ui, acts);
         }); }
         ui.add_space(10.0);
         ui.horizontal(|ui| {
@@ -2527,14 +2546,14 @@ impl App {
                 View::Albums => (l!("КОЛЛЕКЦИЯ", "COLLECTION"), l!("Альбомы", "Albums").to_string(), None),
                 View::Library => (l!("КОЛЛЕКЦИЯ", "COLLECTION"), l!("Библиотека", "Library").to_string(), None),
                 View::Liked => (l!("КОЛЛЕКЦИЯ", "COLLECTION"), l!("Любимое", "Liked").to_string(), None),
-                View::Smart(r) => (l!("УМНЫЙ ПЛЕЙЛИСТ", "SMART PLAYLIST"), wavy_core::store::SMART.iter().find(|x| x.0 == r).map(|x| wavy_core::i18n::tr(x.1).to_string()).unwrap_or_default(), None),
+                View::Smart(r) => (match r.split_once(':') { Some(("genre", _)) => l!("ЖАНР", "GENRE"), Some(("decade", _)) => l!("ГОДЫ", "DECADE"), _ => l!("УМНЫЙ ПЛЕЙЛИСТ", "SMART PLAYLIST") }, s.smart_name(r), None),
                 View::Stats => (l!("ТВОЯ МУЗЫКА", "YOUR MUSIC"), l!("Итоги", "Recap").to_string(), None),
                 View::Search => (l!("БИБЛИОТЕКА · YOUTUBE", "LIBRARY · YOUTUBE"), l!("Поиск", "Search").to_string(), None),
                 View::ForYou => ("YOUTUBE MUSIC", l!("Для тебя", "For you").to_string(), None),
                 View::Anime | View::AnimeTitle(_) => (l!("АНИМЕ", "ANIME"), l!("Аниме", "Anime").to_string(), None),
                 View::Docs(_) => ("WAVY", l!("Справка", "Help").to_string(), None),
                 View::Artists | View::Artist(_) => (l!("ИСПОЛНИТЕЛЬ", "ARTIST"), String::new(), None),
-                View::Folder(_) | View::Podcasts | View::Podcast(_) => ("", String::new(), None), // own pages (folders.rs, podcasts.rs)
+                View::Folder(_) | View::Podcasts | View::Podcast(_) | View::Genres => ("", String::new(), None), // own pages (folders.rs, podcasts.rs)
                 View::Playlist(id) => {
                     let p = s.lib.playlists.iter().find(|p| &p.id == id).cloned();
                     (if p.as_ref().is_some_and(|p| p.is_remote()) { l!("ПЛЕЙЛИСТ · ИМПОРТ", "PLAYLIST · IMPORT") } else { l!("ПЛЕЙЛИСТ", "PLAYLIST") }, p.as_ref().map(|p| p.name.clone()).unwrap_or_default(), p)
@@ -2590,10 +2609,11 @@ impl App {
                     }
                     if let View::Smart(r) = &self.view {
                         if !ids.is_empty() && pill(ui, l!("\u{E248}  Сохранить копию", "\u{E248}  Save a copy"), false).on_hover_text(l!("Обычный плейлист с этими треками — он уже не будет меняться сам", "A regular playlist with these tracks — it won't change by itself anymore")).clicked() {
-                            let name = format!("{} · {}", wavy_core::store::SMART.iter().find(|x| x.0 == r).map(|x| wavy_core::i18n::tr(x.1)).unwrap_or(""), fmt_date(wavy_core::now_ms()));
+                            let name = format!("{} · {}", self.store.lock().unwrap().smart_name(r), fmt_date(wavy_core::now_ms()));
                             acts.push(Act::CreatePlaylist(name, ids.to_vec()));
                         }
                         if let Some((_, _, hint)) = wavy_core::store::SMART.iter().find(|x| x.0 == r) { ui.label(RichText::new(wavy_core::i18n::tr(hint)).color(th().muted)); }
+                        if let Some(id) = r.strip_prefix("custom:").map(str::to_string) { self.smart_header_ui(ui, &id, acts); }
                     }
                     if self.view == View::Library && !ids.is_empty() && pill(ui, l!("\u{E1CA}  Дубли", "\u{E1CA}  Duplicates"), false).on_hover_text(l!("Найти одинаковые треки", "Find identical tracks")).clicked() {
                         let groups = self.store.lock().unwrap().duplicates();
@@ -2635,6 +2655,7 @@ impl App {
             View::Folder(d) => return self.folders_page(ui, &d, acts),
             View::Podcasts => return self.podcasts_page(ui, acts),
             View::Podcast(id) => return self.podcast_page(ui, &id, acts),
+            View::Genres => return self.genres_page(ui, acts),
             _ => {}
         }
         let ids = self.list_ids();
@@ -3465,6 +3486,9 @@ impl App {
         add("\u{E272}", l!("Настройки", "Settings"), "", "settings discord twitch last.fm хоткеи бэкап", Cmd::Settings);
         add("\u{E036}", l!("Проверить обновления", "Check for updates"), "", "update версия", Cmd::Act(Act::CheckUpdate));
         for (rule, name, hint) in wavy_core::store::SMART { add("\u{E5FE}", wavy_core::i18n::tr(name), wavy_core::i18n::tr(hint), "умный smart", Cmd::Act(Act::View(View::Smart(rule.to_string())))); }
+        let lists = self.store.lock().unwrap().lib.smart_lists.clone();
+        for l in lists { add("\u{E5FE}", &l.name, l!("Твой умный плейлист", "Your smart playlist"), "умный smart", Cmd::Act(Act::View(View::Smart(format!("custom:{}", l.id))))); }
+        add("\u{E405}", l!("Жанры и годы", "Genres and decades"), "", "жанры genres годы decades year", Cmd::Act(Act::View(View::Genres)));
         if !words.is_empty() {
             let s = self.store.lock().unwrap();
             for p in &s.lib.playlists { if fits(&p.name, l!("плейлист", "playlist")) { items.push(("\u{E6AA}", p.name.clone(), lf!("плейлист · {}", "playlist · {}", p.track_ids.len()), Cmd::Act(Act::View(View::Playlist(p.id.clone()))))); } }
@@ -4272,6 +4296,7 @@ impl App {
                 }
                 Modal::TagFix(r) => self.tagfix_modal(ui, r, acts, &mut close),
                 Modal::EditMany(m) => self.edit_many_modal(ui, m, acts, &mut close),
+                Modal::SmartEdit(l) => self.smart_edit_modal(ui, l, acts, &mut close),
                 Modal::Dupes { groups } => {
                     let n: usize = groups.iter().map(|g| g.len() - 1).sum();
                     ui.label(RichText::new(lf!("Дубли: {n}", "Duplicates: {n}")).size(20.0).family(bold()));

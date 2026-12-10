@@ -279,7 +279,14 @@ pub struct Library {
     pub podcasts: Vec<crate::podcast::Podcast>,
     /// Loudness measured by Wavy for songs without ReplayGain tags (by track id): Sound → Normalize volume.
     pub gains: HashMap<String, crate::loudness::Gain>,
+    /// Smart playlists the user built from rules (rules.rs).
+    pub smart_lists: Vec<crate::rules::SmartList>,
+    /// Version of the tags read from local files: below `TAGS_VERSION` the files are read again once (genre and year came in 1).
+    pub tags_version: u32,
 }
+
+/// See `Library::tags_version`.
+pub const TAGS_VERSION: u32 = 1;
 
 /// What a remove/delete took out of the library, so it can be put back (Undo).
 #[derive(Clone, Debug, Default)]
@@ -557,7 +564,46 @@ impl Store {
             // added within two weeks and never played yet
             "fresh" => unplayed(now.saturating_sub(14 * DAY)),
             "never" => unplayed(0),
-            _ => vec![],
+            r if r.starts_with("custom:") => self.lib.smart_lists.iter().find(|l| l.id == r[7..]).map(|l| crate::rules::eval(l, &self.lib)).unwrap_or_default(),
+            r => crate::rules::by_tag(&self.lib, r),
+        }
+    }
+
+    /// Adds or replaces a user's smart playlist.
+    pub fn save_smart(&mut self, list: crate::rules::SmartList) {
+        match self.lib.smart_lists.iter_mut().find(|l| l.id == list.id) { Some(l) => *l = list, None => self.lib.smart_lists.push(list) }
+        self.save();
+    }
+
+    pub fn delete_smart(&mut self, id: &str) {
+        self.lib.smart_lists.retain(|l| l.id != id);
+        self.save();
+    }
+
+    /// Local songs imported before genre and year were read: (id, file) to read again. Empty once done.
+    pub fn tags_to_refresh(&self) -> Vec<(String, std::path::PathBuf)> {
+        if self.lib.tags_version >= TAGS_VERSION { return vec![]; }
+        self.lib.tracks.values().filter(|t| t.is_local() && !t.is_cue() && !t.video && t.genre.is_empty() && t.year == 0)
+            .filter_map(|t| Some((t.id.clone(), std::path::PathBuf::from(t.path.as_ref()?)))).collect()
+    }
+
+    /// Stores what `tags_to_refresh` read and marks the library as done.
+    pub fn refresh_tags(&mut self, found: Vec<(String, String, u32)>) {
+        for (id, genre, year) in found {
+            if let Some(t) = self.lib.tracks.get_mut(&id) { t.genre = genre; t.year = year; }
+        }
+        self.lib.tags_version = TAGS_VERSION;
+        self.save();
+    }
+
+    /// A smart playlist's name in the interface language: a built-in one, the user's own, a genre or a decade.
+    pub fn smart_name(&self, rule: &str) -> String {
+        if let Some(x) = SMART.iter().find(|x| x.0 == rule) { return crate::i18n::tr(x.1).to_string(); }
+        match rule.split_once(':') {
+            Some(("custom", id)) => self.lib.smart_lists.iter().find(|l| l.id == id).map(|l| l.name.clone()).unwrap_or_default(),
+            Some(("genre", g)) => g.to_string(),
+            Some(("decade", d)) => lf!("{d}-е", "{d}s", ),
+            _ => String::new(),
         }
     }
 
@@ -797,7 +843,7 @@ pub fn move_items(list: &[String], moving: &[String], to: usize) -> Vec<String> 
     rest
 }
 
-fn rand16() -> u16 {
+pub fn rand16() -> u16 {
     use std::hash::{BuildHasher, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
     h.write_u64(now_ms());

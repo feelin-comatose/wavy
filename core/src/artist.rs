@@ -52,27 +52,45 @@ pub fn same_name(a: &str, b: &str) -> bool {
 
 /// Is `name` one of the artists of a track's artist field ("A, B feat. C", "A & B", "A x B")?
 pub fn by_artist(field: &str, name: &str) -> bool {
-    if same_name(field, name) { return true; }
-    let lower = field.to_lowercase();
-    let mut parts = vec![lower.as_str()];
-    for sep in [",", "&", " feat.", " feat ", " ft.", " ft ", " x ", " и ", " with ", " vs. ", " / "] {
-        parts = parts.into_iter().flat_map(|p| p.split(sep)).collect();
-    }
-    parts.iter().any(|p| same_name(p, name))
+    same_name(field, name) || credits(field).iter().any(|p| same_name(p, name))
 }
 
-/// Artists of the library by number of tracks (main artist of each track; anime episodes, radio and
-/// podcasts aside): (name as written most often, track ids). Biggest first.
+/// The parts of an artist field, lowercased ("A, B feat. C" → a, b, c).
+fn credits(field: &str) -> Vec<String> {
+    let lower = field.to_lowercase();
+    let mut parts = vec![lower.as_str()];
+    for sep in [",", "&", " feat.", " feat ", " ft.", " ft ", " x ", " и ", " with ", " vs. ", " / ", ";"] {
+        parts = parts.into_iter().flat_map(|p| p.split(sep)).collect();
+    }
+    parts.into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()
+}
+
+/// Artists of the library by number of tracks (anime episodes, radio and podcasts aside): (name as written
+/// most often, track ids). Biggest first. A song counts for its main artist, and also for a featured one
+/// ("A feat. B", "A, B") who is the main artist of another song: that way "Simon & Garfunkel" doesn't
+/// add a "Garfunkel" artist, but a guest you also have songs of does get the duet.
 pub fn library_artists(lib: &crate::store::Library) -> Vec<(String, Vec<String>)> {
     let mut by: std::collections::HashMap<String, (std::collections::HashMap<String, usize>, Vec<String>)> = Default::default();
-    for t in lib.tracks.values() {
-        if t.anime.is_some() || t.kind == "radio" || t.kind == "podcast" { continue; }
+    let key_of = |s: &str| -> String { s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect() };
+    let tracks: Vec<&crate::Track> = lib.tracks.values().filter(|t| t.anime.is_none() && t.kind != "radio" && t.kind != "podcast").collect();
+    let mut mains: Vec<String> = vec![];
+    for t in &tracks {
         let name = lookup_name(&t.artist);
-        let key: String = name.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
-        if key.is_empty() || key == "youtube" || key == "unknownartist" || key == "неизвестныйисполнитель" { continue; }
-        let e = by.entry(key).or_default();
+        let key = key_of(&name);
+        if key.is_empty() || key == "youtube" || key == "unknownartist" || key == "неизвестныйисполнитель" { mains.push(String::new()); continue; }
+        let e = by.entry(key.clone()).or_default();
         *e.0.entry(name).or_default() += 1;
         e.1.push(t.id.clone());
+        mains.push(key);
+    }
+    for (t, main) in tracks.iter().zip(&mains) {
+        let mut seen = vec![main.clone()];
+        for p in credits(&t.artist) {
+            let k = key_of(&p);
+            if seen.contains(&k) { continue; }
+            if let Some(e) = by.get_mut(&k) { e.1.push(t.id.clone()); }
+            seen.push(k);
+        }
     }
     let mut out: Vec<(String, Vec<String>)> = by.into_values().map(|(names, ids)| (names.into_iter().max_by_key(|(n, c)| (*c, std::cmp::Reverse(n.clone()))).map(|x| x.0).unwrap_or_default(), ids)).collect();
     out.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase())));
@@ -229,13 +247,15 @@ mod tests {
     fn artists_of_the_library() {
         let mut lib = crate::store::Library::default();
         let t = |id: &str, artist: &str| crate::Track { id: id.into(), kind: "local".into(), path: None, video_id: None, url: None, title: id.into(), artist: artist.into(),
-            album: String::new(), duration: 0.0, cover: None, added_at: 0, video: false, anime: None, episode: None, offset: 0.0 };
-        for x in [t("1", "Daft Punk"), t("2", "daft punk, Pharrell Williams"), t("3", "Daft Punk"), t("4", "Radiohead"), t("5", "YouTube"), t("6", "")] { lib.tracks.insert(x.id.clone(), x); }
+            album: String::new(), duration: 0.0, cover: None, added_at: 0, video: false, anime: None, episode: None, offset: 0.0, genre: String::new(), year: 0 };
+        for x in [t("1", "Daft Punk"), t("2", "daft punk, Pharrell Williams"), t("3", "Daft Punk"), t("4", "Radiohead"), t("5", "YouTube"), t("6", ""),
+            t("7", "Pharrell Williams"), t("8", "Simon & Garfunkel"), t("9", "Radiohead feat. Daft Punk")] { lib.tracks.insert(x.id.clone(), x); }
         let a = library_artists(&lib);
-        assert_eq!(a.len(), 2);
-        assert_eq!(a[0].0, "Daft Punk");
-        assert_eq!(a[0].1.len(), 3);
-        assert_eq!(a[1].0, "Radiohead");
+        let names: Vec<&str> = a.iter().map(|x| x.0.as_str()).collect();
+        assert_eq!(names, ["Daft Punk", "Pharrell Williams", "Radiohead", "Simon"]);
+        // the duet counts for both, the featured song too
+        assert_eq!(a[0].1.len(), 4);
+        assert_eq!(a[1].1.len(), 2);
     }
 
     #[test]
@@ -294,7 +314,7 @@ impl YouTube {
             let t = Track {
                 id: format!("yt_{}", v.id), kind: "youtube".into(), path: None, url: Some(format!("https://music.youtube.com/watch?v={}", v.id)),
                 cover: Some(format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", v.id)), title: v.name, artist: a.name.clone(), album: String::new(),
-                duration: v.duration.unwrap_or(0) as f64, video_id: Some(v.id), added_at: crate::now_ms(), video: false, anime: None, episode: None, offset: 0.0,
+                duration: v.duration.unwrap_or(0) as f64, video_id: Some(v.id), added_at: crate::now_ms(), video: false, anime: None, episode: None, offset: 0.0, genre: String::new(), year: 0,
             };
             Some((at, t))
         }).collect();
