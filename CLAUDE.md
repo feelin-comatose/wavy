@@ -48,6 +48,7 @@ Every push to `main` runs `.github/workflows/release.yml`. It runs `wavy-core` t
   - `artist.rs`: artist pages (top songs, albums, "Fans also like", artist radio), followed artists' new uploads. Without an account YouTube Music's artist page often lacks albums and similar artists, so those fall back to the artist's own "full album" playlists and to the artists heard in the radio of their top song; new uploads come from a date-sorted YouTube search kept to the artist's own channels. Manual checks: `core/examples/artist_check.rs`, `new_check.rs`. UI: `native/src/artist.rs`. Daily mixes (`daily_mix_seeds`, `daily_mix`) are in `recs.rs`.
   - `spotify.rs`: Spotify list → YouTube matching.
   - `stream.rs`: progressive chunked download into the cache.
+  - `ffmpeg.rs`: the minimal ffmpeg (`scripts/build-ffmpeg.sh`) downloaded on first need (Windows; Linux/macOS use the system one). `EXTRA_AUDIO` maps extensions only ffmpeg plays to the decoder they need; `outdated_for` + `mark_outdated` re-download an older build that lacks it (once per run). Adding a format: its demuxer/decoder in the script, the extension in `EXTRA_AUDIO`, `local::AUDIO_EXT` and `AUDIO_FILTER` in `main.rs`.
   - `anime.rs` / `media.rs`: episode filename parsing, MKV tracks and subtitles.
   - `shazam.rs`: audio fingerprint.
   - Integrations: Twitch, Discord, Last.fm, Shikimori, AniSkip, LRCLIB, AnimeThemes.

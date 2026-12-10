@@ -47,7 +47,7 @@ use wavy_core::{anime, discord::{Discord, DiscordStatus}, fmt_time, local, media
 const BAD: Color32 = Color32::from_rgb(0xf8, 0x71, 0x71);
 const OK: Color32 = Color32::from_rgb(0x4a, 0xde, 0x80);
 
-const AUDIO_FILTER: &[&str] = &["mp3", "flac", "wav", "ogg", "oga", "opus", "m4a", "aac", "alac", "aiff", "mp4", "m4v", "mov", "mkv", "m3u", "m3u8", "cue"];
+const AUDIO_FILTER: &[&str] = &["mp3", "flac", "wav", "ogg", "oga", "opus", "m4a", "m4b", "aac", "alac", "aiff", "aif", "mp4", "m4v", "mov", "mkv", "ape", "wv", "dsf", "dff", "wma", "tta", "mpc", "mka", "ac3", "dts", "caf", "w64", "m3u", "m3u8", "cue"];
 /// Playlist where Shazam puts recognized openings.
 /// Playlist for songs from Shazam in anime (name in the interface language; looked up by both).
 const OPENINGS: [&str; 2] = ["Опенинги", "Openings"];
@@ -785,6 +785,12 @@ impl App {
         match self.audio.load_stream(dl, vol * vol) {
             Ok(()) => {
                 self.errors_in_row = 0;
+                // the tag reader didn't know the length (WMA, DSDIFF…): the decoder does now
+                if let Some(t) = self.current.as_mut().filter(|t| t.is_local() && t.duration <= 0.0 && self.audio.duration > 0.0) {
+                    t.duration = self.audio.duration;
+                    let mut s = self.store.lock().unwrap();
+                    if let Some(lt) = s.lib.tracks.get_mut(&t.id) { lt.duration = t.duration; s.save(); }
+                }
                 let cur = self.current.as_ref().map(|t| t.id.clone());
                 if let Some((id, pos, autoplay)) = self.resume.take() {
                     if Some(&id) == cur.as_ref() {
@@ -800,6 +806,14 @@ impl App {
     }
 
     fn start_file(&mut self, path: &Path) {
+        // a format our older ffmpeg can't decode (WavPack, APE, DSD…): fetch the new one, then play
+        if self.ff.outdated_for(path) {
+            self.ff.mark_outdated(); // ffmpeg_tick downloads it and reloads the song
+            self.reload_after_ff = true;
+            self.loading = false;
+            self.toast(l!("Обновляю декодер для этого формата (≈6 МБ, один раз)…", "Updating the decoder for this format (≈6 MB, once)…"), false);
+            return;
+        }
         let vol = self.settings().volume;
         self.prepare_output();
         let r = self.audio.load_track(path, vol * vol, self.audio_sel);

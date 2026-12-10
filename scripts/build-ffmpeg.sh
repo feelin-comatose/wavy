@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Minimal ffmpeg for Wavy: only what the built-in decoder can't do — HEVC/H.265 video (incl. 10-bit),
-# 10-bit H.264, VP9, AV1, MPEG-4 and Opus, AC3/E-AC3, DTS, TrueHD audio — plus hardware decoding
+# 10-bit H.264, VP9, AV1, MPEG-4 and Opus, AC3/E-AC3, DTS, TrueHD, APE, WavPack, DSD, WMA, TTA, Musepack audio — plus hardware decoding
 # on the GPU (D3D11VA/DXVA2) on Windows, and an MP3 encoder (LAME) for playlist export. The result is a single ffmpeg(.exe) of a few MB instead of ready-made 80–180 MB builds.
 #
 #   scripts/build-ffmpeg.sh windows <folder>   — ffmpeg.exe (mingw cross-build, the way CI builds it)
@@ -50,8 +50,10 @@ COMMON=(
   --enable-swscale --enable-swresample --enable-avfilter
   --enable-protocol=file,pipe
   --enable-demuxer=matroska,mov,avi,mpegts,flv,ogg,mp3,flac,wav,aac,aiff
+  --enable-demuxer=ape,wv,dsf,iff,asf,tta,mpc,mpc8,caf,w64,ac3,dts,truehd
   --enable-decoder=hevc,h264,vp8,vp9,av1,mpeg4,mpeg2video,msmpeg4v3
   --enable-decoder=aac,aac_latm,ac3,eac3,dca,truehd,mlp,opus,vorbis,flac,mp3,mp3float,mp2,alac,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_s16be,pcm_s24be
+  --enable-decoder=ape,wavpack,dsd_lsbf,dsd_msbf,dsd_lsbf_planar,dsd_msbf_planar,wmav1,wmav2,wmapro,wmalossless,tta,mpc7,mpc8,pcm_u8,pcm_s8,pcm_alaw,pcm_mulaw,pcm_f64le,pcm_s32be,pcm_f32be
   --enable-parser=hevc,h264,vp8,vp9,av1,mpeg4video,mpegvideo,aac,aac_latm,ac3,dca,mlp,opus,vorbis,flac,mpegaudio
   --enable-filter=scale,format,showinfo,null,anull,aresample,aformat
   --enable-encoder=rawvideo,pcm_f32le,libmp3lame

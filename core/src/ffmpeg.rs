@@ -79,6 +79,20 @@ impl Ffmpeg {
         }).ok();
     }
 
+    /// Our own ffmpeg (Windows) is there but too old for this file's format: true. Linux and macOS use the system's.
+    /// Only once per run: if even the newest build lacks the decoder, it isn't downloaded again and again.
+    pub fn outdated_for(&self, file: &Path) -> bool {
+        let Some(dec) = decoder_for(file) else { return false };
+        cfg!(windows) && !UPGRADED.load(std::sync::atomic::Ordering::Relaxed) && matches!(self.state(), State::Ready(p) if !has_decoder(&p, dec))
+    }
+
+    /// Forget the old ffmpeg (`outdated_for`): the state goes back to Missing, so the usual download fetches the newest.
+    pub fn mark_outdated(&self) {
+        UPGRADED.store(true, std::sync::atomic::Ordering::Relaxed);
+        let mut st = self.state.lock().unwrap();
+        if matches!(*st, State::Ready(_)) { *st = State::Missing; }
+    }
+
     /// ffmpeg with an MP3 encoder (export). Waits for an ongoing download; if the existing ffmpeg is old and lacks MP3 (builds
     /// before 23), downloads a new one. Blocking: call from a background thread.
     pub fn ready_with_mp3(&self, progress: impl Fn(u8)) -> Result<PathBuf, String> {
@@ -101,6 +115,45 @@ impl Ffmpeg {
         let p = r?;
         if has_encoder(&p, "libmp3lame") { Ok(p) } else { Err(l!("в декодере с сайта ещё нет MP3 — новая сборка Wavy выйдет через несколько минут, попробуй позже", "the decoder from the site doesn't have MP3 yet — a new Wavy build will be out in a few minutes, try later").into()) }
     }
+}
+
+/// Audio formats only ffmpeg plays, by file extension → the decoder they need. Builds before these were added
+/// lack them, so `outdated_for` asks for a newer one.
+pub const EXTRA_AUDIO: &[(&str, &str)] = &[
+    ("ape", "ape"), ("wv", "wavpack"), ("dsf", "dsd_lsbf_planar"), ("dff", "dsd_msbf"), ("wma", "wmav2"),
+    ("tta", "tta"), ("mpc", "mpc8"), ("ac3", "ac3"), ("dts", "dca"), ("mka", "opus"),
+];
+
+static UPGRADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The decoder a file needs from ffmpeg, if its format is one only ffmpeg plays.
+pub fn decoder_for(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    EXTRA_AUDIO.iter().find(|(e, _)| *e == ext).map(|(_, d)| *d)
+}
+
+/// Whether this ffmpeg has decoder `name` (asked once per binary and decoder).
+pub fn has_decoder(bin: &Path, name: &str) -> bool {
+    // keyed by the file's size too: a newer build downloaded over the old one is asked again
+    static SEEN: Mutex<Vec<(PathBuf, u64, String, bool)>> = Mutex::new(Vec::new());
+    let len = std::fs::metadata(bin).map(|m| m.len()).unwrap_or(0);
+    if let Some(r) = SEEN.lock().unwrap().iter().find(|(b, l, n, _)| b == bin && *l == len && n == name).map(|x| x.3) { return r; }
+    let r = cmd(bin).args(["-hide_banner", "-h", &format!("decoder={name}")]).output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains(&format!("Decoder {name}")));
+    SEEN.lock().unwrap().push((bin.to_path_buf(), len, name.to_string(), r));
+    r
+}
+
+/// Length of a file as ffmpeg reads it ("Duration: 00:03:21.12" in its report); for formats the tag reader doesn't know.
+pub fn probe_duration(bin: &Path, file: &Path) -> Option<f64> {
+    let out = cmd(bin).args(["-hide_banner", "-nostdin", "-i"]).arg(file).output().ok()?;
+    parse_duration(&String::from_utf8_lossy(&out.stderr))
+}
+
+fn parse_duration(report: &str) -> Option<f64> {
+    let d = report.split("Duration: ").nth(1)?.split(',').next()?.trim();
+    let p: Vec<f64> = d.split(':').map(|x| x.parse().ok()).collect::<Option<_>>()?;
+    match p[..] { [h, m, s] => Some(h * 3600.0 + m * 60.0 + s).filter(|v| *v > 0.0), _ => None }
 }
 
 /// Whether this ffmpeg has encoder `name`.
@@ -165,6 +218,16 @@ pub fn parse_showinfo(line: &str) -> Option<(f64, usize, usize)> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn duration_from_the_report() {
+        assert_eq!(parse_duration("Input #0, dsf, from 'a.dsf':\n  Duration: 00:03:21.50, start: 0.000000, bitrate: 5644 kb/s"), Some(201.5));
+        assert_eq!(parse_duration("  Duration: N/A, bitrate: N/A"), None);
+        assert_eq!(decoder_for(Path::new("C:/m/Album.WV")), Some("wavpack"));
+        assert_eq!(decoder_for(Path::new("/m/a.flac")), None);
+    }
+
     #[test]
     fn showinfo() {
         let l = "[Parsed_showinfo_2 @ 0x7f] n:   1 pts:   2042 pts_time:2.042   duration:     41 duration_time:0.041   fmt:rgba cl:left sar:1/1 s:640x360 i:P iskey:0 type:P";

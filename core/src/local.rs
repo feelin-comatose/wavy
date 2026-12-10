@@ -3,7 +3,9 @@ use crate::{now_ms, sha16, Track};
 use lofty::prelude::*;
 use std::path::{Path, PathBuf};
 
-pub const AUDIO_EXT: &[&str] = &["mp3", "flac", "wav", "ogg", "oga", "opus", "m4a", "aac", "webm", "weba", "wma", "aiff", "alac", "mp4", "m4v", "mov", "mkv"];
+/// The last group plays through ffmpeg (`ffmpeg::EXTRA_AUDIO`).
+pub const AUDIO_EXT: &[&str] = &["mp3", "flac", "wav", "ogg", "oga", "opus", "m4a", "m4b", "aac", "webm", "weba", "wma", "aiff", "aif", "alac", "mp4", "m4v", "mov", "mkv",
+    "ape", "wv", "dsf", "dff", "tta", "mpc", "ac3", "dts", "mka", "caf", "w64"];
 /// Video the player can show (MP4/MOV/MKV, H.264 codec).
 pub const VIDEO_EXT: &[&str] = &["mp4", "m4v", "mov", "mkv"];
 pub const PLAYLIST_EXT: &[&str] = &["m3u", "m3u8"];
@@ -112,6 +114,7 @@ pub fn read_track(file: &Path, covers: &Path) -> Track {
         offset: 0.0,
     };
     if crate::media::is_mkv(file) { t.duration = crate::media::duration_of(file).unwrap_or(0.0); }
+    if ext(file) == "dsf" { t.duration = dsf_duration(file).unwrap_or(0.0); }
     if let Ok(tagged) = lofty::read_from_path(file) {
         t.duration = tagged.properties().duration().as_secs_f64();
         if let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
@@ -127,7 +130,22 @@ pub fn read_track(file: &Path, covers: &Path) -> Track {
             }
         }
     }
+    // formats the tag reader doesn't know (WMA, TTA, DSDIFF…): ffmpeg, if it's already there
+    if t.duration <= 0.0 && crate::ffmpeg::decoder_for(file).is_some() {
+        if let Some(ff) = crate::ffmpeg::Ffmpeg::new(crate::data_dir().join("bin")).path() { t.duration = crate::ffmpeg::probe_duration(&ff, file).unwrap_or(0.0); }
+    }
     t
+}
+
+/// DSD Stream File: the "fmt " chunk holds the sample rate and the sample count per channel.
+fn dsf_duration(file: &Path) -> Option<f64> {
+    use std::io::Read;
+    let mut h = [0u8; 80];
+    std::fs::File::open(file).ok()?.read_exact(&mut h).ok()?;
+    if &h[0..4] != b"DSD " || &h[28..32] != b"fmt " { return None; }
+    let rate = u32::from_le_bytes(h[56..60].try_into().ok()?) as f64;
+    let count = u64::from_le_bytes(h[64..72].try_into().ok()?) as f64;
+    (rate > 0.0).then(|| count / rate)
 }
 
 pub struct ImportResult {

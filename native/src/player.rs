@@ -183,7 +183,21 @@ impl Audio {
         let len = f.metadata().map(|m| m.len()).unwrap_or(0);
         let mut b = rodio::Decoder::builder().with_data(std::io::BufReader::new(f)).with_byte_len(len).with_seekable(true).with_gapless(true);
         if let Some(ext) = path.extension().and_then(|e| e.to_str()) { b = b.with_hint(ext); }
-        let dec = b.build().map_err(|e| e.to_string())?;
+        let dec = match b.build() {
+            Ok(d) => d,
+            // a format only ffmpeg plays (WavPack, APE, DSD…): queue its ffmpeg stream instead
+            Err(e) => {
+                let ff = self.ffmpeg.clone().ok_or_else(|| e.to_string())?;
+                let src = FfAudio::open(ff, path, 0, 0.0)?;
+                let (mut duration, cancel, pos) = (src.duration.unwrap_or(0.0), std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)), crate::fx::Pos::default());
+                match span {
+                    Some((at, len)) => { duration = len; p.append(crate::fx::Fx::new(Cancel { inner: Span::new(src, at, len), cancel: cancel.clone() }, self.fx.clone(), pos.clone())); }
+                    None => p.append(crate::fx::Fx::new(Cancel { inner: src, cancel: cancel.clone() }, self.fx.clone(), pos.clone())),
+                }
+                self.queued = Some(Queued { pos, duration, cancel });
+                return Ok(());
+            }
+        };
         let mut duration = rodio::Source::total_duration(&dec).map(|d| d.as_secs_f64()).unwrap_or(0.0);
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let pos = crate::fx::Pos::default();
@@ -647,7 +661,8 @@ pub struct FfAudio {
 
 impl FfAudio {
     pub fn open(ff: std::path::PathBuf, path: &Path, track: usize, at: f64) -> Result<Self, String> {
-        let duration = wavy_core::media::duration_of(path);
+        // formats the tag reader doesn't know (WMA, DSDIFF, TTA…): ask ffmpeg itself
+        let duration = wavy_core::media::duration_of(path).or_else(|| wavy_core::ffmpeg::probe_duration(&ff, path));
         let mut s = Self { ff, path: path.to_path_buf(), track, child: None, out: None, duration };
         s.spawn(at)?;
         Ok(s)
