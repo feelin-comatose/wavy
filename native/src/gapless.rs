@@ -32,7 +32,7 @@ impl App {
     fn gapless_candidate(&self) -> Option<(String, PathBuf, bool, Option<(f64, f64)>, Option<f32>)> {
         let st = self.settings();
         if st.crossfade > 0.0 || st.repeat == "one" || self.loading || !self.audio.is_playing() || self.audio.exclusive_active() { return None; }
-        if self.sleep == Some(Sleep::EndOfTrack) || self.listen.guest() || self.show_video || self.fullscreen { return None; }
+        if self.sleep == Some(Sleep::EndOfTrack) || self.listen.guest() || self.show_video || self.fullscreen || self.karaoke.mode != karaoke::Mode::Song { return None; }
         let cur = self.current.as_ref()?;
         if cur.video || cur.kind == "podcast" || cur.kind == "radio" { return None; }
         let dur = if self.audio.duration > 0.0 { self.audio.duration } else { cur.duration };

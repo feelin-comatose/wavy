@@ -29,6 +29,10 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rustls-platform-verifier = "0.7"
 # CUE sheets are often in Windows-1251 or Shift-JIS (already in the build through ureq)
 encoding_rs = "0.8"
+# karaoke: the STFT around the vocal separation model (stems.rs)
+realfft = "3"
+# the onnxruntime library comes as a .tgz on Linux and macOS
+tar = { version = "0.4", default-features = false }
 
 # addons: child processes die together with Wavy (job object on Windows, parent-death signal on Linux)
 [target.'cfg(windows)'.dependencies]

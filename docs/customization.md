@@ -93,6 +93,14 @@ repeat, where added songs go. It has its own guide: [Shuffle](shuffle.md).
 **Sleep timer** (the moon button, PC and phone): stop in 15, 30, 45, 60 or 90 minutes, or after
 the current song.
 
+**Karaoke** (PC). Right-click a song → **Make a karaoke version…** splits it into the music and the
+voice. The first time, Wavy downloads the separation model (about 53 MB) and the engine that runs it
+(about 15–25 MB); after that a song takes about a minute, in the background, and nothing is sent
+anywhere. When it's ready, the microphone button in the player switches between the **song as it
+is**, the **music without the voice** and the **voice alone**, at the same place in the song. It works
+for your own files and for songs already downloaded. The versions take about 15 MB per song;
+**Delete the karaoke version** in the same menu removes them. Backing vocals may stay in the music.
+
 ## Keys and hotkeys
 
 **PC.**

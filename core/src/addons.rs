@@ -135,7 +135,7 @@ impl Runner {
 /// Windows: put the addon into a job object that kills its processes when Wavy's handle to it closes,
 /// i.e. when Wavy exits for any reason (including a crash), so addons never outlive the player.
 #[cfg(windows)]
-fn kill_with_wavy(child: &Child) {
+pub fn kill_with_wavy(child: &Child) {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::System::JobObjects::*;
     static JOB: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
@@ -148,6 +148,27 @@ fn kill_with_wavy(child: &Child) {
         job as usize
     });
     if job != 0 { unsafe { AssignProcessToJobObject(job as _, child.as_raw_handle() as _); } }
+}
+
+/// A helper process of Wavy's own (karaoke separation): no console window, and it dies with Wavy.
+pub fn quiet(c: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000);
+    }
+    #[cfg(target_os = "linux")]
+    unsafe {
+        use std::os::unix::process::CommandExt;
+        c.pre_exec(|| { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM); Ok(()) });
+    }
+    let _ = c;
+}
+
+/// After spawning a `quiet` process (Windows: tie it to Wavy's job object).
+pub fn tie(_child: &Child) {
+    #[cfg(windows)]
+    kill_with_wavy(_child);
 }
 
 impl Drop for Runner {

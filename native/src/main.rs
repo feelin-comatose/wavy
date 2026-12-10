@@ -32,6 +32,7 @@ mod gapless;
 mod smart;
 mod watch;
 mod lyredit;
+mod karaoke;
 use theme::p as th;
 
 use eframe::egui::{self, Align, Align2, Color32, ColorImage, CornerRadius, FontId, Id, Layout, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, TextureOptions, Vec2};
@@ -79,6 +80,8 @@ enum Bg {
     Background(Option<ColorImage>),
     /// headphone list / correction downloaded (hifi.rs)
     Hifi(hifi::Msg),
+    /// a karaoke version made (or not) (karaoke.rs)
+    Karaoke(karaoke::Msg),
     /// own music server: signed in (or not); its playlists and albums for the import dialog
     Subsonic(Result<wavy_core::subsonic::Server, String>),
     SubsonicLists(Result<(Vec<wavy_core::subsonic::Item>, Vec<wavy_core::subsonic::Item>), String>),
@@ -202,6 +205,8 @@ enum Act {
     RenameFiles(Vec<String>, String),
     /// lyrics written or synced in the editor: song, lines (lyredit.rs)
     LyricsSave(String, Vec<(Option<f64>, String)>),
+    /// make a song's karaoke version (karaoke.rs)
+    KaraokeMake(String), KaraokeDelete(String),
     /// headphone correction, exclusive output (hifi.rs)
     Hifi(hifi::Cmd),
     /// own background picture: choose one (dialog), remove it
@@ -363,6 +368,8 @@ struct App {
     show_lyrics: bool,
     /// the lyrics editor, open for a song (lyredit.rs)
     lyr_edit: Option<lyredit::Editor>,
+    /// karaoke: what's heard and the version being made (karaoke.rs)
+    karaoke: karaoke::Karaoke,
     lyrics: Option<(String, Option<Result<wavy_core::lyrics::Lyrics, String>>)>,
     lyrics_line: Option<usize>,
     stats_period: u8,
@@ -530,7 +537,7 @@ impl App {
             show_video: false, fullscreen: false, video: None, video_loading: None, video_dl: None, video_error: None, upd: None, upd_checked: None, started: Instant::now(), pre_fullscreen: None, restore_window: None,
             _hotkeys: hotkeys, hk_rx, hk_keys, hk_capture: None,
             media_info: None, audio_sel: 0, sub_sel: None, watched_mark: None,
-            ff, reload_after_ff: false, exporting: false, cut_retries: None, counted: None, drag_ids: None, drop_at: None, hover_row: None, drag_queue: None, muted_vol: 0.0, focus_filter: false, quitting: false, sleep: None, radio: Vec::new(), show_lyrics: false, lyr_edit: None, lyrics: None, lyrics_line: None, stats_period: 0, skips: None, auto_skipped: HashSet::new(), next_ep: None, stay_ep: None, shiki_code: String::new(), twitch: None, sr_tx, sr_rx, skip_vote: Default::default(), remote: { let (t, r) = channel(); (Default::default(), Default::default(), t, r) }, reward_bind: false, themes_busy: None, palette: None, docs_anchor: None, sound_open: false, acc: AccState::Off, google_login: None, wave_on: false, wave_busy: false, foryou: Default::default(), artist: Default::default(), hifi: Default::default(), lfm_np: None, lfm_done: None, lfm_started: 0, lfm_token: None, twitch_device: None, sr_last: Default::default(), sr_by: HashMap::new(), cache_size: None, cache_trimmed: Instant::now() - Duration::from_secs(3600), cache_counting: false, wifi: None, xfaded: None, gapless: None, gapless_skip: None, tray: None, instance: None, cjk_loaded: false, cjk_check: Instant::now() - Duration::from_secs(60), api_rx, addon_list: Vec::new(), addon_run: Default::default(), api_token, api_pushed: Instant::now(), devices: None, undo: None, watch_checked: Instant::now() - Duration::from_secs(290), releases_checked: Instant::now() - Duration::from_secs(6 * 3600 - 60), releases_busy: false, watch_busy: Default::default(), watch: Default::default(), station: None, radio_retry: None, lb_input: String::new(), lb_busy: false, spectrum: viz::Spectrum::new(32), al_input: String::new(), al_busy: false, sub_form: Default::default(), romaji: None, listen: Default::default(), bg_tex: None,
+            ff, reload_after_ff: false, exporting: false, cut_retries: None, counted: None, drag_ids: None, drop_at: None, hover_row: None, drag_queue: None, muted_vol: 0.0, focus_filter: false, quitting: false, sleep: None, radio: Vec::new(), show_lyrics: false, lyr_edit: None, karaoke: Default::default(), lyrics: None, lyrics_line: None, stats_period: 0, skips: None, auto_skipped: HashSet::new(), next_ep: None, stay_ep: None, shiki_code: String::new(), twitch: None, sr_tx, sr_rx, skip_vote: Default::default(), remote: { let (t, r) = channel(); (Default::default(), Default::default(), t, r) }, reward_bind: false, themes_busy: None, palette: None, docs_anchor: None, sound_open: false, acc: AccState::Off, google_login: None, wave_on: false, wave_busy: false, foryou: Default::default(), artist: Default::default(), hifi: Default::default(), lfm_np: None, lfm_done: None, lfm_started: 0, lfm_token: None, twitch_device: None, sr_last: Default::default(), sr_by: HashMap::new(), cache_size: None, cache_trimmed: Instant::now() - Duration::from_secs(3600), cache_counting: false, wifi: None, xfaded: None, gapless: None, gapless_skip: None, tray: None, instance: None, cjk_loaded: false, cjk_check: Instant::now() - Duration::from_secs(60), api_rx, addon_list: Vec::new(), addon_run: Default::default(), api_token, api_pushed: Instant::now(), devices: None, undo: None, watch_checked: Instant::now() - Duration::from_secs(290), releases_checked: Instant::now() - Duration::from_secs(6 * 3600 - 60), releases_busy: false, watch_busy: Default::default(), watch: Default::default(), station: None, radio_retry: None, lb_input: String::new(), lb_busy: false, spectrum: viz::Spectrum::new(32), al_input: String::new(), al_busy: false, sub_form: Default::default(), romaji: None, listen: Default::default(), bg_tex: None,
         };
         app.fix_episode_numbers();
         if s.yt_account && !s.yt_cookies.is_empty() { app.connect_account(&cc.egui_ctx); }
@@ -718,7 +725,9 @@ impl App {
         self.station = None;
         self.radio_retry = None;
         self.prepare_media(&t);
-        if t.is_local() {
+        if let Some(part) = self.karaoke_file(&t) {
+            self.start_file(&part);
+        } else if t.is_local() {
             let path = PathBuf::from(t.path.clone().unwrap_or_default());
             self.start_file(&path);
         } else if t.kind == "radio" {
@@ -1135,6 +1144,8 @@ impl App {
             }
             Act::RenameFiles(ids, pattern) => self.rename_files(&ids, &pattern, ctx),
             Act::LyricsSave(id, lines) => self.lyrics_save(&id, lines),
+            Act::KaraokeMake(id) => self.karaoke_make(&id, ctx),
+            Act::KaraokeDelete(id) => self.karaoke_delete(&id, ctx),
             Act::SmartDelete(id) => {
                 self.store.lock().unwrap().delete_smart(&id);
                 if self.view == View::Smart(format!("custom:{id}")) { self.view = View::Library; }
@@ -2065,6 +2076,7 @@ impl App {
                 },
                 Bg::Rec(gen, slot, r) => self.foryou_row_done(gen, slot, r),
                 Bg::Hifi(m) => self.hifi_msg(m),
+                Bg::Karaoke(m) => self.karaoke_msg(m, ctx),
                 Bg::RecMood(gen, i, r) => self.foryou_mood_done(gen, i, r),
                 Bg::RecOpened(id, save, r) => self.foryou_opened(id, save, r, ctx),
                 Bg::Artist(key, r) => self.artist_loaded(key, r),
@@ -3227,6 +3239,7 @@ impl App {
                     if ui.button(l!("после этого трека", "after this track")).clicked() { self.sleep = Some(Sleep::EndOfTrack); ui.close(); }
                     if self.sleep.is_some() && ui.button(RichText::new(l!("отменить таймер", "cancel the timer")).color(BAD)).clicked() { self.sleep = None; ui.close(); }
                 });
+                self.karaoke_button(ui);
                 if icon_btn(ui, "\u{E660}", 34.0, self.show_lyrics).on_hover_text(l!("Текст песни (T)", "Lyrics (T)")).clicked() { self.show_lyrics = !self.show_lyrics; if self.show_lyrics { self.show_queue = false; } }
                 if icon_btn(ui, "\u{E6AC}", 34.0, self.show_queue).on_hover_text(l!("Очередь (Q)", "Queue (Q)")).clicked() { self.show_queue = !self.show_queue; if self.show_queue { self.show_lyrics = false; } }
                 if let Some(t) = self.current.clone().filter(|t| t.anime.is_none() && self.store.lock().unwrap().lib.tracks.contains_key(&t.id)) {
@@ -5522,6 +5535,8 @@ fn track_menu(ui: &mut egui::Ui, ids: &[String], t: &Track, pid: Option<&str>, p
         if artist_linkable(t) && ui.button(l!("Перейти к исполнителю", "Go to artist")).on_hover_text(wavy_core::artist::lookup_name(&t.artist)).clicked() { acts.push(Act::Artist(artist::by_name(&t.artist))); ui.close(); }
         if ui.button(l!("Изменить…", "Edit…")).clicked() { acts.push(Act::Modal(Modal::EditTrack { id: t.id.clone(), title: t.title.clone(), artist: t.artist.clone(), album: t.album.clone() })); ui.close(); }
         if t.is_local() && !t.is_cue() && t.anime.is_none() && ui.button(l!("Переименовать файл…", "Rename the file…")).on_hover_text(l!("Назвать файл по тегам: «Исполнитель - Название»…", "Name the file from its tags: “Artist - Title”…")).clicked() { acts.push(Act::Modal(Modal::RenameFiles { ids: ids.clone(), pattern: String::new() })); ui.close(); }
+        if t.anime.is_none() && !t.video && t.kind != "radio" && t.kind != "podcast" && wavy_core::stems::existing(&karaoke::dir(), &t.id, false).is_none() && ui.button(l!("Сделать караоке…", "Make a karaoke version…")).on_hover_text(l!("Убрать голос из песни (на этом компьютере; первый раз скачается модель ≈ 53 МБ и движок). Примерно минута на песню.", "Take the voice out of the song (on this computer; the first time downloads a ≈ 53 MB model and an engine). About a minute per song.")).clicked() { acts.push(Act::KaraokeMake(t.id.clone())); ui.close(); }
+        if wavy_core::stems::existing(&karaoke::dir(), &t.id, false).is_some() && ui.button(l!("Удалить караоке-версию", "Delete the karaoke version")).clicked() { acts.push(Act::KaraokeDelete(t.id.clone())); ui.close(); }
         if t.is_local() && t.anime.is_none() && ui.button(l!("Теги с MusicBrainz…", "Tags from MusicBrainz…")).on_hover_text(l!("Найти верные название, исполнителя, альбом и обложку", "Find the right title, artist, album and cover")).clicked() { acts.push(Act::Tag(tagfix::TagAct::Lookup(ids.clone()))); ui.close(); }
         if let Some(p) = &t.path { if ui.button(l!("Показать в папке", "Show in folder")).clicked() { acts.push(Act::Reveal(p.clone())); ui.close(); } }
         if let Some(u) = &t.url { if ui.button(l!("Открыть в браузере", "Open in browser")).clicked() { acts.push(Act::OpenUrl(u.clone())); ui.close(); } }
@@ -5852,6 +5867,9 @@ fn open_url(url: &str) {
 }
 
 fn main() -> eframe::Result {
+    // the karaoke separation child process (karaoke.rs): no window, no single-instance check
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|a| a == "--separate") { std::process::exit(karaoke::child_main(&args[2..])); }
     // one Wavy at a time: after an update the old process quits; a repeated launch shows the window
     let restarted = std::env::args().any(|a| a == "--restarted");
     let listener = match instance::start(restarted) {

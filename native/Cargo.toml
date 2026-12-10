@@ -23,6 +23,8 @@ self-replace = "1.5"
 url = "2"
 souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] }
 notify = "8"
+# karaoke: the vocal separation model runs on onnxruntime, loaded from a library downloaded on first use
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-22"] }
 
 [target.'cfg(windows)'.dependencies]
 tray-icon = { version = "0.21", default-features = false }

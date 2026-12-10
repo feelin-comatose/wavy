@@ -56,6 +56,7 @@ All builds are on the [Releases](https://github.com/feelin-comatose/wavy/release
 - **Album ReplayGain**: volume normalisation can use the album gain (quiet songs of an album stay quiet) or pick it by itself: album gain while an album plays in order, track gain in a mix.
 - **Bit-perfect output (Windows, opt-in)**: exclusive mode sends your own files straight to the device at their own sample rate and bit depth, bypassing the Windows mixer and Wavy's effects. If the device refuses a format, the song plays the usual way.
 - **Lyrics** (`T`): synced lyrics from LRCLIB; the current line is highlighted and clicking a line seeks to it. For your own files Wavy first uses a `.lrc` file next to the song or lyrics stored in its tags, so they work offline. Japanese lyrics can show romaji under each line (the "Romaji" switch in the lyrics panel; approximate, from a built-in dictionary). Missing or out-of-time lyrics can be fixed in the panel's editor ("edit"): paste the words, then press Enter as each line starts while the song plays; your own files get a `.lrc` next to them.
+- **Karaoke**: any of your own or downloaded songs can be split into the music and the voice on your PC (an MDX-Net model from [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui), run by ONNX Runtime; both download on first use); the microphone button switches between the song, the music alone and the voice alone.
 - **Recap**: plays, minutes, top tracks and artists for the month, year or all time. Plus a duplicate finder and editing of a track's title, artist, album and cover.
 - **Track radio**: similar songs from a YouTube mix are added to the queue.
 - **Artist pages**: click the artist under the playing song, or "Go to artist" in a track's menu. The page shows the artist's popular songs, albums, similar artists ("Fans also like"), their songs already in your library and a short bio, with "Play" and "Radio" (their songs mixed with similar ones). The **Artists** section in the sidebar lists the artists you follow and every artist in your library.
@@ -180,7 +181,8 @@ Discord has to be running as the desktop app.
 - `library.json`: library, playlists, settings;
 - `session.json`: queue and position;
 - `covers/`, `cache/`: covers and downloaded YouTube tracks;
-- `bin/`: yt-dlp.
+- `bin/`: yt-dlp (and ONNX Runtime for karaoke);
+- `models/`, `karaoke/`: the voice separation model and the karaoke versions of songs.
 
 ## Layout
 
