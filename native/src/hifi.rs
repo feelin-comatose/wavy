@@ -151,7 +151,7 @@ impl App {
         // a CUE song is a slice of a bigger file: the exclusive output plays whole files only
         // a karaoke part is a separate whole file (karaoke.rs)
         let part = cur.as_ref().is_some_and(|t| self.karaoke_file(t).is_some());
-        self.audio.exclusive = wasapi::SUPPORTED && s.hifi.exclusive && !part && cur.as_ref().is_some_and(|t| t.is_local() && !t.video && !t.is_cue());
+        self.audio.exclusive = wasapi::SUPPORTED && s.hifi.exclusive && !part && !self.casting() && cur.as_ref().is_some_and(|t| t.is_local() && !t.video && !t.is_cue());
         self.audio.span = cur.as_ref().filter(|t| t.is_cue() && !part).map(|t| (t.offset, t.duration));
         // a song without ReplayGain tags that Wavy measured
         self.audio.measured = cur.as_ref().and_then(|t| self.store.lock().unwrap().lib.gains.get(&t.id).map(|g| g.factor(self.audio.rg_album)));

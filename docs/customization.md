@@ -93,6 +93,13 @@ repeat, where added songs go. It has its own guide: [Shuffle](shuffle.md).
 **Sleep timer** (the moon button, PC and phone): stop in 15, 30, 45, 60 or 90 minutes, or after
 the current song.
 
+**Play on a TV or speaker** (PC). The cast button in the player finds DLNA/UPnP players on your network:
+smart TVs, AV receivers, network speakers. Pick one and the music plays there; the player bar keeps
+working as usual (pause, seeking, volume, next song, lyrics), and **This computer** in the same menu
+brings the sound back. Your own files, downloaded songs, podcasts and radio can be cast (formats a
+player may not read are converted to MP3 on the fly); videos can't yet. The TV fetches the song from
+Wavy over your network, so your firewall may ask once whether to allow Wavy on private networks.
+
 **Karaoke** (PC). Right-click a song → **Make a karaoke version…** splits it into the music and the
 voice. The first time, Wavy downloads the separation model (about 53 MB) and the engine that runs it
 (about 15–25 MB); after that a song takes about a minute, in the background, and nothing is sent

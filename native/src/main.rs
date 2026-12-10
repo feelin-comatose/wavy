@@ -26,6 +26,7 @@ mod folders;
 mod podcasts;
 mod books;
 mod welcome;
+mod cast;
 mod tagfix;
 mod hifi;
 mod wasapi;
@@ -79,7 +80,7 @@ enum UpdState { Checking, Downloading(u32), Ready(u32), UpToDate, Error(String) 
 
 enum Bg {
     /// podcasts (podcasts.rs) and MusicBrainz tags/covers (tagfix.rs)
-    Pod(podcasts::PodMsg), Tag(tagfix::TagMsg), Book(books::BookMsg),
+    Pod(podcasts::PodMsg), Tag(tagfix::TagMsg), Book(books::BookMsg), Cast(cast::CastMsg),
     /// background picture decoded (None — no picture or it failed to load)
     Background(Option<ColorImage>),
     /// headphone list / correction downloaded (hifi.rs)
@@ -202,7 +203,7 @@ enum PickTarget {
 
 enum Act {
     /// podcasts (podcasts.rs); tags, covers and editing many tracks (tagfix.rs)
-    Pod(podcasts::PodAct), Tag(tagfix::TagAct), Book(books::BookAct),
+    Pod(podcasts::PodAct), Tag(tagfix::TagAct), Book(books::BookAct), Cast(cast::CastAct),
     /// a user's smart playlist saved; deleted (smart.rs)
     SmartSave(wavy_core::rules::SmartList), SmartDelete(String),
     /// rename these songs' files from their tags with a pattern (watch.rs)
@@ -273,6 +274,7 @@ struct App {
     store: Arc<Mutex<Store>>,
     pods: podcasts::Pods,
     books: books::Books,
+    cast: cast::Cast,
     tagfix: tagfix::TagState,
     yt: Arc<YouTube>,
     discord: Discord,
@@ -525,7 +527,7 @@ impl App {
         audio.ffmpeg = ff.path();
         if let Some(e) = &audio.error { wavy_core::log(e); toast = Some((e.clone(), true, Instant::now())); }
         let mut app = Self {
-            pods: Default::default(), books: Default::default(), tagfix: Default::default(),
+            pods: Default::default(), books: Default::default(), cast: Default::default(), tagfix: Default::default(),
             overlay_open: false,
             overlay_init: s.overlay_window.bounds.unwrap_or([24.0, 24.0, 440.0, 124.0]),
             store: Arc::new(Mutex::new(store)),
@@ -998,6 +1000,7 @@ impl App {
         match a {
             Act::Pod(a) => self.pod_apply(a, ctx),
             Act::Book(a) => self.book_apply(a, ctx),
+            Act::Cast(a) => self.cast_apply(a, ctx),
             Act::Tag(a) => self.tag_apply(a, ctx),
             Act::Listen(d) => self.listen_do(d, ctx),
             Act::Play(ids, i, sh) => { self.wave_on = false; self.play_list(ids, i, sh, ctx) }
@@ -1842,7 +1845,7 @@ impl App {
         let peq = if st.hifi.peq_on { st.hifi.peq.clone() } else { Vec::new() };
         // books and podcasts are speech: faster without the chipmunk voice
         let keep_pitch = st.keep_pitch || self.current.as_ref().is_some_and(|t| t.book || t.kind == "podcast");
-        self.audio.fx.set(fx::Settings { speed: st.speed, keep_pitch, eq_on: st.eq_on, eq: st.eq, normalize: st.normalize, preamp: st.hifi.preamp, q, peq });
+        self.audio.fx.set(fx::Settings { speed: st.speed, keep_pitch, mute: self.casting(), eq_on: st.eq_on, eq: st.eq, normalize: st.normalize, preamp: st.hifi.preamp, q, peq });
         if self.audio.tick() { ctx.request_repaint_after(Duration::from_millis(40)); }
         // sleep timer
         if let Some(Sleep::At(t)) = self.sleep {
@@ -1866,6 +1869,7 @@ impl App {
             match m {
                 Bg::Pod(m) => self.pod_msg(m),
                 Bg::Book(m) => self.book_msg(m),
+                Bg::Cast(m) => self.cast_msg(m, ctx),
                 Bg::Tag(m) => self.tag_msg(m),
                 Bg::Status(s) => self.toast(s, false),
                 Bg::Background(img) => {
@@ -2143,6 +2147,7 @@ impl App {
             }
         }
         self.book_tick();
+        self.cast_tick(ctx);
         self.podcast_tick(ctx); // before the "track ended" handling below: it marks a finished episode played
         if std::mem::take(&mut self.pending_next) { self.next(true, ctx); }
         if self.audio.finished() && !self.loading {
@@ -3267,6 +3272,7 @@ impl App {
                     if self.sleep.is_some() && ui.button(RichText::new(l!("отменить таймер", "cancel the timer")).color(BAD)).clicked() { self.sleep = None; ui.close(); }
                 });
                 self.book_button(ui, acts);
+                self.cast_button(ui, acts);
                 self.karaoke_button(ui);
                 if icon_btn(ui, "\u{E660}", 34.0, self.show_lyrics).name(l!("Текст песни (T)", "Lyrics (T)")).clicked() { self.show_lyrics = !self.show_lyrics; if self.show_lyrics { self.show_queue = false; } }
                 if icon_btn(ui, "\u{E6AC}", 34.0, self.show_queue).name(l!("Очередь (Q)", "Queue (Q)")).clicked() { self.show_queue = !self.show_queue; if self.show_queue { self.show_lyrics = false; } }

@@ -16,6 +16,8 @@ pub struct Settings {
     pub speed: f32,
     /// change the speed without changing the pitch (time-stretch) instead of like a tape
     pub keep_pitch: bool,
+    /// silent (casting: another device plays), the visualizer still moves
+    pub mute: bool,
     pub eq_on: bool,
     /// band gains, dB (−12…+12)
     pub eq: [f32; 10],
@@ -29,7 +31,7 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    fn default() -> Self { Self { speed: 1.0, keep_pitch: false, eq_on: false, eq: [0.0; 10], normalize: false, preamp: 0.0, q: 1.1, peq: Vec::new() } }
+    fn default() -> Self { Self { speed: 1.0, keep_pitch: false, mute: false, eq_on: false, eq: [0.0; 10], normalize: false, preamp: 0.0, q: 1.1, peq: Vec::new() } }
 }
 
 /// Settings shared by all tracks (changed from the UI).
@@ -326,6 +328,7 @@ impl<S: Source> Fx<S> {
         if self.frame_i % 256 == 0 { self.pos.set(self.secs); }
         self.tap_buf.push(self.frame[..ch].iter().sum::<f32>() / ch as f32);
         if self.tap_buf.len() >= crate::viz::BATCH { self.shared.tap.push(&self.tap_buf, self.rate); self.tap_buf.clear(); }
+        if self.settings.mute { self.frame[..ch].fill(0.0); }
         true
     }
 }
