@@ -47,7 +47,7 @@ use wavy_core::{anime, discord::{Discord, DiscordStatus}, fmt_time, local, media
 const BAD: Color32 = Color32::from_rgb(0xf8, 0x71, 0x71);
 const OK: Color32 = Color32::from_rgb(0x4a, 0xde, 0x80);
 
-const AUDIO_FILTER: &[&str] = &["mp3", "flac", "wav", "ogg", "oga", "opus", "m4a", "aac", "alac", "aiff", "mp4", "m4v", "mov", "mkv", "m3u", "m3u8"];
+const AUDIO_FILTER: &[&str] = &["mp3", "flac", "wav", "ogg", "oga", "opus", "m4a", "aac", "alac", "aiff", "mp4", "m4v", "mov", "mkv", "m3u", "m3u8", "cue"];
 /// Playlist where Shazam puts recognized openings.
 /// Playlist for songs from Shazam in anime (name in the interface language; looked up by both).
 const OPENINGS: [&str; 2] = ["Опенинги", "Openings"];
@@ -1691,7 +1691,7 @@ impl App {
                     None => self.cache.join(format!("{}.s.m4a", wavy_core::sha16(t.url.clone().unwrap_or_default().as_bytes()))),
                 };
                 if !path.exists() { self.toast(l!("Shazam работает с файлами на компьютере (и уже загруженными треками)", "Shazam works with files on your computer (and already downloaded tracks)"), true); return; }
-                let (pos, track, ff) = (self.audio.position(), self.audio_sel, self.ff.path());
+                let (pos, track, ff) = (self.audio.position() + t.offset, self.audio_sel, self.ff.path()); // a CUE song: its place in the album file
                 self.modal = Some(Modal::Shazam { state: ShazamState::Listening, to_openings: t.anime.is_some() });
                 let (tx, c) = (self.tx.clone(), ctx.clone());
                 std::thread::spawn(move || {

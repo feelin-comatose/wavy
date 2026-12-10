@@ -91,7 +91,9 @@ impl App {
     pub(crate) fn prepare_output(&mut self) {
         let s = self.settings();
         let cur = self.current.clone();
-        self.audio.exclusive = wasapi::SUPPORTED && s.hifi.exclusive && cur.as_ref().is_some_and(|t| t.is_local() && !t.video);
+        // a CUE song is a slice of a bigger file: the exclusive output plays whole files only
+        self.audio.exclusive = wasapi::SUPPORTED && s.hifi.exclusive && cur.as_ref().is_some_and(|t| t.is_local() && !t.video && !t.is_cue());
+        self.audio.span = cur.as_ref().filter(|t| t.is_cue()).map(|t| (t.offset, t.duration));
         let near = |i: Option<usize>| i.and_then(|i| self.queue.get(i)).and_then(|id| self.track(id));
         let (prev, next) = (near(self.qi.checked_sub(1)), near(self.qi.checked_add(1)));
         self.audio.rg_album = cur.as_ref().is_some_and(|t| wavy_core::local::album_gain(&s.hifi.replay_gain, t, prev.as_ref(), next.as_ref()));

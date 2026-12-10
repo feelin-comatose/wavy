@@ -74,9 +74,12 @@ fn tag(path: &Path, t: &Track, pic: Option<Vec<u8>>) -> Result<(), String> {
     tag.save_to_path(path, opts.use_id3v23(true)).map_err(|e| lf!("теги: {e}", "tags: {e}"))
 }
 
-fn convert(ff: &Path, src: &Path, dest: &Path) -> Result<(), String> {
-    let out = wavy_core::ffmpeg::cmd(ff)
-        .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-threads", "1", "-i"]).arg(src)
+/// `span`: a CUE sheet's song — only that slice of the album file (start, length in seconds).
+fn convert(ff: &Path, src: &Path, dest: &Path, span: Option<(f64, f64)>) -> Result<(), String> {
+    let mut c = wavy_core::ffmpeg::cmd(ff);
+    c.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-threads", "1"]);
+    if let Some((at, len)) = span { c.arg("-ss").arg(format!("{at:.3}")).arg("-t").arg(format!("{len:.3}")); }
+    let out = c.arg("-i").arg(src)
         .args(["-map", "0:a:0", "-vn", "-sn", "-map_metadata", "-1", "-c:a", "libmp3lame", "-q:a", "2", "-f", "mp3"]).arg(dest)
         .output().map_err(|e| lf!("ffmpeg не запустился: {e}", "ffmpeg failed to start: {e}"))?;
     if out.status.success() { return Ok(()); }
@@ -88,11 +91,12 @@ fn convert(ff: &Path, src: &Path, dest: &Path) -> Result<(), String> {
 fn one(t: &Track, dest: &Path, ff: &Path, yt: &YouTube, cache: &Path) -> Result<(), String> {
     let src = source(t, yt, cache)?;
     let part = dest.with_extension("mp3.part");
-    let is_mp3 = src.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp3"));
+    // a CUE song is cut out of the album file, so it's always encoded
+    let is_mp3 = src.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp3")) && !t.is_cue();
     let r = if is_mp3 {
         std::fs::copy(&src, &part).map(|_| ()).map_err(|e| e.to_string())
     } else {
-        convert(ff, &src, &part).and_then(|_| tag(&part, t, cover(t)))
+        convert(ff, &src, &part, t.is_cue().then_some((t.offset, t.duration))).and_then(|_| tag(&part, t, cover(t)))
     };
     if let Err(e) = r { let _ = std::fs::remove_file(&part); return Err(e); }
     std::fs::rename(&part, dest).map_err(|e| e.to_string())
@@ -102,7 +106,7 @@ fn one(t: &Track, dest: &Path, ff: &Path, yt: &YouTube, cache: &Path) -> Result<
 pub fn run(tracks: &[Track], dir: &Path, ff: &Ffmpeg, yt: &YouTube, cache: &Path, status: impl Fn(String)) -> Result<Report, String> {
     std::fs::create_dir_all(dir).map_err(|e| lf!("не удалось создать папку: {e}", "couldn't create the folder: {e}"))?;
     // MP3 sources don't need re-encoding — ffmpeg is only needed if there's something else
-    let need_ff = tracks.iter().any(|t| t.path.as_deref().is_none_or(|p| !p.to_lowercase().ends_with(".mp3")));
+    let need_ff = tracks.iter().any(|t| t.is_cue() || t.path.as_deref().is_none_or(|p| !p.to_lowercase().ends_with(".mp3")));
     let ffp = if need_ff {
         status(l!("Экспорт: готовлю кодировщик MP3…", "Export: preparing the MP3 encoder…").into());
         ff.ready_with_mp3(|p| status(lf!("Экспорт: качаю кодировщик MP3… {p}%", "Export: downloading the MP3 encoder… {p}%")))?

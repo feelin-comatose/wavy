@@ -222,7 +222,8 @@ impl App {
                             let n = tags.clone().unwrap_or_default();
                             let pick = |new: &str, old: &str| if new.is_empty() { old.to_string() } else { new.to_string() };
                             s.edit_track(&f.id, &pick(&n.title, &t.title), &pick(&n.artist, &t.artist), &pick(&n.album, &t.album), cover.clone().map(Some));
-                            t.path.clone()
+                            // a CUE song's file is the whole album: its tags stay as they are
+                            t.path.clone().filter(|_| !t.is_cue())
                         };
                         done.push(f.id.clone());
                         if write {

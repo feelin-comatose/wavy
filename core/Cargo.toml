@@ -27,6 +27,8 @@ tokio = { version = "1", default-features = false, features = ["rt-multi-thread"
 ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-platform-verifier = "0.7"
+# CUE sheets are often in Windows-1251 or Shift-JIS (already in the build through ureq)
+encoding_rs = "0.8"
 
 # addons: child processes die together with Wavy (job object on Windows, parent-death signal on Linux)
 [target.'cfg(windows)'.dependencies]

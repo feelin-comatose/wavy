@@ -109,6 +109,7 @@ pub fn read_track(file: &Path, covers: &Path) -> Track {
         video: VIDEO_EXT.contains(&ext(file).as_str()),
         anime: None,
         episode: None,
+        offset: 0.0,
     };
     if crate::media::is_mkv(file) { t.duration = crate::media::duration_of(file).unwrap_or(0.0); }
     if let Ok(tagged) = lofty::read_from_path(file) {
@@ -144,10 +145,12 @@ pub fn import_paths(paths: &[PathBuf], covers: &Path, mut progress: impl FnMut(u
             walk(p, &mut files);
         } else if is_audio(p) {
             files.push(p.clone());
+        } else if ext(p) == "cue" {
+            files.extend(crate::cue::files_of(p));
         } else if is_playlist(p) {
             let list = parse_m3u(p);
             let name = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-            playlists.push((name, list.iter().map(|f| local_id(f)).collect()));
+            playlists.push((name, list.iter().map(|f| local_id(f)).collect::<Vec<String>>()));
             files.extend(list);
         }
     }
@@ -155,12 +158,23 @@ pub fn import_paths(paths: &[PathBuf], covers: &Path, mut progress: impl FnMut(u
     files.retain(|f| seen.insert(f.clone()));
     let n = files.len();
     let base = now_ms();
-    let tracks = files.iter().enumerate().map(|(i, f)| {
-        let mut t = read_track(f, covers);
-        t.added_at = base + (n - i) as u64; // keep file order under "newest first"
+    let mut tracks = Vec::with_capacity(n);
+    for (i, f) in files.iter().enumerate() {
+        // a single-file album with a CUE sheet next to it comes in as its songs
+        match crate::cue::tracks_for(f, covers) {
+            Some(songs) => {
+                // an m3u that listed the whole file now points at the album's first song
+                let (whole, first) = (local_id(f), songs[0].id.clone());
+                for (_, ids) in playlists.iter_mut() { for id in ids.iter_mut().filter(|id| **id == whole) { *id = first.clone(); } }
+                tracks.extend(songs);
+            }
+            None => tracks.push(read_track(f, covers)),
+        }
         progress(i + 1, n);
-        t
-    }).collect();
+    }
+    // keep file (and album) order under "newest first"
+    let len = tracks.len() as u64;
+    for (k, t) in tracks.iter_mut().enumerate() { t.added_at = base + len - k as u64; }
     ImportResult { tracks, playlists }
 }
 

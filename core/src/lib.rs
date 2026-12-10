@@ -13,6 +13,7 @@ pub mod anime;
 pub mod animethemes;
 pub mod aniskip;
 pub mod discord;
+pub mod cue;
 pub mod ffmpeg;
 pub mod folders;
 pub mod local;
@@ -73,11 +74,21 @@ pub struct Track {
     pub anime: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub episode: Option<f32>,
+    /// A song inside a bigger file (a CUE sheet's track of a single-file album): where it starts in the file,
+    /// seconds; `duration` is its length. 0 for ordinary files.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub offset: f64,
 }
+
+fn is_zero(v: &f64) -> bool { *v == 0.0 }
 
 impl Track {
     pub fn is_local(&self) -> bool {
         self.kind == "local"
+    }
+    /// A track of a CUE sheet: a slice of a bigger file, not a file of its own.
+    pub fn is_cue(&self) -> bool {
+        self.is_local() && self.id.contains('#')
     }
     /// Whether video can be shown for this track.
     pub fn has_video(&self) -> bool {

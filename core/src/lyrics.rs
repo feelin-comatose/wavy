@@ -87,7 +87,8 @@ fn from_text(text: &str) -> Lyrics {
 /// Lyrics of a local file: "Song.lrc" next to "Song.mp3", then lyrics in the file's tags
 /// (USLT in MP3, LYRICS/UNSYNCEDLYRICS in FLAC/Ogg, ©lyr in M4A; LRC text inside a tag is shown synced).
 pub fn local(track: &Track) -> Option<Lyrics> {
-    let path = Path::new(track.path.as_deref().filter(|_| track.is_local())?);
+    // a CUE song shares its file (and that file's .lrc and tags) with the whole album
+    let path = Path::new(track.path.as_deref().filter(|_| track.is_local() && !track.is_cue())?);
     for ext in ["lrc", "LRC"] {
         if let Ok(bytes) = std::fs::read(path.with_extension(ext)) {
             let l = from_text(&String::from_utf8_lossy(&bytes));

@@ -374,6 +374,15 @@ impl Store {
             if let Some(old) = self.lib.tracks.get(&t.id) {
                 t.added_at = old.added_at; // keep the order they were added in
             }
+            // a CUE sheet now splits a file that's already in the library as one long track: the songs replace it
+            // (playlists and likes point at the album's first song instead)
+            if let Some((whole, _)) = t.id.split_once('#') {
+                if self.lib.tracks.remove(whole).is_some() {
+                    let first = t.id.clone();
+                    for p in self.lib.playlists.iter_mut() { for id in p.track_ids.iter_mut().filter(|id| *id == whole) { *id = first.clone(); } }
+                    for id in self.lib.liked.iter_mut().filter(|id| *id == whole) { *id = first.clone(); }
+                }
+            }
             self.lib.tracks.insert(t.id.clone(), t);
         }
         self.save();
@@ -600,7 +609,8 @@ impl Store {
         'outer: for t in all {
             for g in groups.iter_mut() {
                 let f = g[0];
-                let same_src = (t.video_id.is_some() && t.video_id == f.video_id) || (t.path.is_some() && t.path == f.path);
+                // CUE songs share their album's file: same file and same place in it
+                let same_src = (t.video_id.is_some() && t.video_id == f.video_id) || (t.path.is_some() && t.path == f.path && t.offset == f.offset && t.is_cue() == f.is_cue());
                 let same_song = !t.title.is_empty() && norm(&t.title) == norm(&f.title) && norm(&t.artist) == norm(&f.artist)
                     && (t.duration - f.duration).abs() <= 3.0;
                 if same_src || same_song { g.push(t); continue 'outer; }
@@ -813,6 +823,19 @@ pub const SMART: &[(&str, &str, &str)] = &[
 #[cfg(test)]
 mod sort_tests {
     use super::*;
+
+    #[test]
+    fn cue_songs_replace_the_whole_file() {
+        let mut s = Store { file: std::env::temp_dir().join(format!("wavy-cue-{}.json", std::process::id())), lib: Library::default() };
+        s.add_tracks(vec![tr("loc_a", "Live at Home", "Band", "")]);
+        s.lib.liked.push("loc_a".into());
+        s.create_playlist("P", vec!["loc_a".into()], None);
+        s.add_tracks(vec![tr("loc_a#01", "Intro", "Band", "Live"), tr("loc_a#02", "Song", "Band", "Live")]);
+        assert!(!s.lib.tracks.contains_key("loc_a"));
+        assert_eq!(s.lib.tracks.len(), 2);
+        assert_eq!(s.lib.liked, vec!["loc_a#01".to_string()]);
+        assert_eq!(s.lib.playlists[0].track_ids, vec!["loc_a#01".to_string()]);
+    }
 
     fn tr(id: &str, title: &str, artist: &str, album: &str) -> Track {
         serde_json::from_value(serde_json::json!({ "id": id, "type": "local", "title": title, "artist": artist, "album": album })).unwrap()

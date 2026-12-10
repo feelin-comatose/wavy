@@ -229,7 +229,7 @@ mod tests {
     fn artists_of_the_library() {
         let mut lib = crate::store::Library::default();
         let t = |id: &str, artist: &str| crate::Track { id: id.into(), kind: "local".into(), path: None, video_id: None, url: None, title: id.into(), artist: artist.into(),
-            album: String::new(), duration: 0.0, cover: None, added_at: 0, video: false, anime: None, episode: None };
+            album: String::new(), duration: 0.0, cover: None, added_at: 0, video: false, anime: None, episode: None, offset: 0.0 };
         for x in [t("1", "Daft Punk"), t("2", "daft punk, Pharrell Williams"), t("3", "Daft Punk"), t("4", "Radiohead"), t("5", "YouTube"), t("6", "")] { lib.tracks.insert(x.id.clone(), x); }
         let a = library_artists(&lib);
         assert_eq!(a.len(), 2);
@@ -294,7 +294,7 @@ impl YouTube {
             let t = Track {
                 id: format!("yt_{}", v.id), kind: "youtube".into(), path: None, url: Some(format!("https://music.youtube.com/watch?v={}", v.id)),
                 cover: Some(format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", v.id)), title: v.name, artist: a.name.clone(), album: String::new(),
-                duration: v.duration.unwrap_or(0) as f64, video_id: Some(v.id), added_at: crate::now_ms(), video: false, anime: None, episode: None,
+                duration: v.duration.unwrap_or(0) as f64, video_id: Some(v.id), added_at: crate::now_ms(), video: false, anime: None, episode: None, offset: 0.0,
             };
             Some((at, t))
         }).collect();

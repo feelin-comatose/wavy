@@ -34,6 +34,8 @@ pub struct Audio {
     excl_err: String,
     /// gapless: the next song, already queued behind the current one in the same output
     queued: Option<Queued>,
+    /// the next local file is a CUE sheet's song: (start in the file, length), seconds
+    pub span: Option<(f64, f64)>,
 }
 
 /// A song appended behind the playing one, so it starts on the very next sample (no gap).
@@ -53,7 +55,7 @@ pub fn output_devices() -> Vec<String> {
 
 impl Audio {
     pub fn new(device: &str) -> Self {
-        let mut a = Self { _sink: None, player: None, duration: 0.0, loaded: false, error: None, stream: None, volume: 1.0, play_after: false, ffmpeg: None, fx: Default::default(), pos: Default::default(), fading: Vec::new(), fade_in: None, device: device.to_string(), rg_album: false, exclusive: false, excl: None, notice: None, excl_err: String::new(), queued: None };
+        let mut a = Self { _sink: None, player: None, duration: 0.0, loaded: false, error: None, stream: None, volume: 1.0, play_after: false, ffmpeg: None, fx: Default::default(), pos: Default::default(), fading: Vec::new(), fade_in: None, device: device.to_string(), rg_album: false, exclusive: false, excl: None, notice: None, excl_err: String::new(), queued: None, span: None };
         a.open();
         a
     }
@@ -173,7 +175,7 @@ impl Audio {
     /// Gapless: append the next song (a complete local or cached audio file) behind the playing one,
     /// so the output goes from the last sample of this song to the first of the next with nothing between.
     /// Only for the normal output, and only once the current song is fully downloaded.
-    pub fn queue_next(&mut self, path: &Path, rg_album: bool) -> Result<(), String> {
+    pub fn queue_next(&mut self, path: &Path, rg_album: bool, span: Option<(f64, f64)>) -> Result<(), String> {
         if self.excl.is_some() || self.queued.is_some() || !self.loaded { return Err("busy".into()); }
         if self.stream.as_ref().is_some_and(|(dl, pending)| !dl.done() || pending.is_some()) { return Err("still downloading".into()); }
         let p = self.player.as_ref().ok_or("no output")?;
@@ -182,11 +184,18 @@ impl Audio {
         let mut b = rodio::Decoder::builder().with_data(std::io::BufReader::new(f)).with_byte_len(len).with_seekable(true).with_gapless(true);
         if let Some(ext) = path.extension().and_then(|e| e.to_str()) { b = b.with_hint(ext); }
         let dec = b.build().map_err(|e| e.to_string())?;
-        let duration = rodio::Source::total_duration(&dec).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+        let mut duration = rodio::Source::total_duration(&dec).map(|d| d.as_secs_f64()).unwrap_or(0.0);
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let pos = crate::fx::Pos::default();
-        let src = Cancel { inner: dec, cancel: cancel.clone() };
-        p.append(crate::fx::Fx::new(src, self.fx.clone(), pos.clone()).with_replaygain(wavy_core::local::replaygain_of(path, rg_album)));
+        let rg = wavy_core::local::replaygain_of(path, rg_album);
+        match span {
+            Some((at, len)) => {
+                duration = len;
+                let src = Cancel { inner: Span::new(dec, at, len), cancel: cancel.clone() };
+                p.append(crate::fx::Fx::new(src, self.fx.clone(), pos.clone()).with_replaygain(rg));
+            }
+            None => p.append(crate::fx::Fx::new(Cancel { inner: dec, cancel: cancel.clone() }, self.fx.clone(), pos.clone()).with_replaygain(rg)),
+        }
         self.queued = Some(Queued { pos, duration, cancel });
         Ok(())
     }
@@ -298,7 +307,10 @@ impl Audio {
                 let Some(ff) = self.ffmpeg.clone() else { return Err(lf!("{}не удалось декодировать: {e}", "{}couldn't decode: {e}", wavy_core::ffmpeg::NEED)) };
                 let src = FfAudio::open(ff, path, 0, 0.0)?;
                 self.duration = src.duration.unwrap_or(0.0);
-                p.append(crate::fx::Fx::new(src, self.fx.clone(), self.pos.clone()));
+                match self.span {
+                    Some((at, len)) => { self.duration = len; p.append(crate::fx::Fx::new(Span::new(src, at, len), self.fx.clone(), self.pos.clone())); }
+                    None => p.append(crate::fx::Fx::new(src, self.fx.clone(), self.pos.clone())),
+                }
                 p.set_volume(if self.fade_in.is_some() { 0.0 } else { volume });
                 p.play();
                 self.loaded = true;
@@ -306,7 +318,11 @@ impl Audio {
             }
         };
         self.duration = rodio::Source::total_duration(&dec).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-        p.append(crate::fx::Fx::new(dec, self.fx.clone(), self.pos.clone()).with_replaygain(wavy_core::local::replaygain_of(path, self.rg_album)));
+        let rg = wavy_core::local::replaygain_of(path, self.rg_album);
+        match self.span {
+            Some((at, len)) => { self.duration = len; p.append(crate::fx::Fx::new(Span::new(dec, at, len), self.fx.clone(), self.pos.clone()).with_replaygain(rg)); }
+            None => p.append(crate::fx::Fx::new(dec, self.fx.clone(), self.pos.clone()).with_replaygain(rg)),
+        }
         p.set_volume(if self.fade_in.is_some() { 0.0 } else { volume });
         p.play();
         self.loaded = true;
@@ -403,6 +419,44 @@ impl Audio {
     pub fn finished(&self) -> bool {
         if let Some(x) = &self.excl { return self.loaded && x.finished(); }
         self.loaded && self.player.as_ref().is_some_and(|p| p.empty())
+    }
+}
+
+/// A slice of a source: `len` seconds from `start` (a CUE sheet's song inside an album file).
+/// Its time starts at 0, so seeking, position and length are the song's own.
+struct Span<S> { inner: S, start: f64, len: f64, left: usize }
+
+impl<S: rodio::Source> Span<S> {
+    fn new(mut inner: S, start: f64, len: f64) -> Self {
+        if start > 0.0 { let _ = inner.try_seek(Duration::from_secs_f64(start)); }
+        let left = Self::samples(&inner, len);
+        Self { inner, start, len, left }
+    }
+    /// Whole frames in `secs`: the cut falls between frames, so the next song continues on the very next one.
+    fn samples(inner: &S, secs: f64) -> usize {
+        (secs.max(0.0) * inner.sample_rate().get() as f64).round() as usize * inner.channels().get() as usize
+    }
+}
+
+impl<S: rodio::Source> Iterator for Span<S> {
+    type Item = rodio::Sample;
+    fn next(&mut self) -> Option<rodio::Sample> {
+        if self.left == 0 { return None; }
+        self.left -= 1;
+        self.inner.next()
+    }
+}
+
+impl<S: rodio::Source> rodio::Source for Span<S> {
+    fn current_span_len(&self) -> Option<usize> { Some(self.inner.current_span_len().unwrap_or(self.left).min(self.left)) }
+    fn channels(&self) -> rodio::ChannelCount { self.inner.channels() }
+    fn sample_rate(&self) -> rodio::SampleRate { self.inner.sample_rate() }
+    fn total_duration(&self) -> Option<Duration> { Some(Duration::from_secs_f64(self.len)) }
+    fn try_seek(&mut self, pos: Duration) -> Result<(), rodio::source::SeekError> {
+        let at = pos.as_secs_f64().min(self.len);
+        self.inner.try_seek(Duration::from_secs_f64(self.start + at))?;
+        self.left = Self::samples(&self.inner, self.len - at);
+        Ok(())
     }
 }
 
@@ -669,6 +723,22 @@ mod tests {
         let second: Vec<f32> = out.by_ref().take(2000).collect();
         assert!(second.iter().all(|x| (*x - 0.5).abs() < 1e-3), "the next song starts on the very next sample: {:?}", &second[..8]);
         assert!(p2.get() > 0.0);
+    }
+
+    /// A CUE song is exactly its slice of the album file, and the next slice continues on the next frame.
+    #[test]
+    fn span_cuts_exact_frames() {
+        // 1 s of a ramp: sample value = frame index
+        let ramp = || SamplesBuffer::new(std::num::NonZero::new(2).unwrap(), std::num::NonZero::new(1000).unwrap(), (0..1000).flat_map(|i| [i as f32, i as f32]).collect::<Vec<f32>>());
+        let a: Vec<f32> = Span::new(ramp(), 0.0, 0.25).collect();
+        let b: Vec<f32> = Span::new(ramp(), 0.25, 0.75).collect();
+        assert_eq!(a.len(), 500);
+        assert_eq!((a[0], a[499]), (0.0, 249.0));
+        assert_eq!((b[0], *b.last().unwrap()), (250.0, 999.0));
+        let mut c = Span::new(ramp(), 0.25, 0.5);
+        rodio::Source::try_seek(&mut c, Duration::from_secs_f64(0.1)).unwrap();
+        let c: Vec<f32> = c.collect();
+        assert_eq!((c[0], c.len()), (350.0, 800));
     }
 
     /// A queued song the queue no longer wants ends at once: the player sees the current one finish.
