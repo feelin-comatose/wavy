@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.SettingsRemote
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.CircularProgressIndicator
@@ -165,6 +166,13 @@ fun SettingsScreen(
                 Pill(L("Синхронизировать", "Sync"), Icons.Rounded.Sync, primary = true) { if (addr.isBlank() || pin.length < 6) AppState.say(L("Впиши адрес ПК и PIN из 6 цифр", "Enter the PC address and the 6-digit PIN")) else AppState.wifiSync(addr, pin) }
                 Pill(L("Пульт ПК", "PC remote"), Icons.Rounded.SettingsRemote) { if (addr.isBlank() || pin.length < 6) AppState.say(L("Впиши адрес ПК и PIN из 6 цифр", "Enter the PC address and the 6-digit PIN")) else AppState.remoteOpen.value = true }
             }
+        }
+
+        Section(L("Слушать вместе", "Listen together")) {
+            val ses by TogetherState.session.collectAsState()
+            Text(L("Слушайте с друзьями одну и ту же музыку синхронно, где бы они ни были. Начните сессию и отправьте приглашение или зайдите по чужому.", "Listen to the same music with friends in sync, wherever they are. Start a session and send the invite, or join someone else's."), color = Muted, fontSize = 13.sp)
+            Spacer(Modifier.height(10.dp))
+            Pill(if (ses == null) L("Открыть", "Open") else L("Сессия идёт · ${ses!!.peers().size.coerceAtLeast(1)}", "In a session · ${ses!!.peers().size.coerceAtLeast(1)}"), Icons.Rounded.Groups, primary = true) { TogetherState.open.value = true }
         }
 
         Section(L("Без интернета", "Offline")) {

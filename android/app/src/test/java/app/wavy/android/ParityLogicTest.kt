@@ -4,6 +4,7 @@ import app.wavy.android.data.AnimeParse
 import app.wavy.android.data.Library
 import app.wavy.android.data.Lyrics
 import app.wavy.android.data.Store
+import app.wavy.android.data.Together
 import app.wavy.android.data.Track
 import app.wavy.android.data.json
 import app.wavy.android.yt.Spotify
@@ -85,6 +86,54 @@ class ParityLogicTest {
             val got = Store.albums(Library(tracks = tracks.associateBy { it.id })).map { listOf(it.key, it.name, it.artist, it.ids) }
             val want = c["albums"]!!.jsonArray.map { a -> a.jsonObject.let { listOf(it.s("key"), it.s("name"), it.s("artist"), it["ids"]!!.jsonArray.map { i -> i.jsonPrimitive.content }) } }
             assertEquals(c.s("what"), want, got)
+        }
+    }
+
+    private fun unhex(h: String) = ByteArray(h.length / 2) { h.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+    private fun JsonObject.sOrNull(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
+    private fun JsonObject.long(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull?.toLong()
+    private fun num(d: Double) = if (d == kotlin.math.floor(d) && kotlin.math.abs(d) < 1e15) d.toLong().toString() else d.toString()
+
+    /** Listen together: encryption (vectors made with a third AES-GCM implementation), invites, the guest's follow rules. */
+    @Test fun together() {
+        for (c in cases("together")) {
+            val key = c.sOrNull("key")?.let(::unhex) ?: ByteArray(32)
+            val room = c.sOrNull("room")?.let(::unhex) ?: ByteArray(9)
+            when (c.s("kind")) {
+                "seal" -> {
+                    val sender = unhex(c.s("sender")); val counter = c.long("counter")!!
+                    val sealed = Together.seal(key, room, sender, counter, c.s("plain").toByteArray())
+                    assertEquals(c.s("plain"), c.s("sealed"), Together.hex(sealed))
+                    val o = Together.open(key, room, sealed)!!
+                    assertEquals(c.s("plain"), String(o.plain)); assertEquals(counter, o.counter); assertTrue(o.sender.contentEquals(sender))
+                }
+                "open_fails" -> assertTrue(c.s("what"), Together.open(key, room, unhex(c.s("sealed"))) == null)
+                "invite" -> {
+                    val inv = Together.Invite(room, key, c.sOrNull("relay"))
+                    assertEquals(c.s("code"), inv.code); assertEquals(c.s("link"), inv.link); assertEquals(c.s("topic"), inv.topic)
+                    assertEquals(inv, Together.Invite.parse(inv.link))
+                }
+                "parse" -> {
+                    val r = runCatching { Together.Invite.parse(c.s("text")) }
+                    if (c.s("ok") == "true") assertEquals(c.s("text"), Together.Invite(room, key, c.sOrNull("relay")), r.getOrThrow())
+                    else assertTrue(c.s("text"), r.isFailure)
+                }
+                "follow" -> {
+                    val st = json.decodeFromJsonElement(Together.HostState.serializer(), c["state"]!!)
+                    val l = c["local"]!!.jsonObject
+                    val local = Together.Local(l.sOrNull("track"), l.s("playing") == "true", l["pos"]!!.jsonPrimitive.double, l["duration"]!!.jsonPrimitive.double, l.s("loading") == "true")
+                    val got = when (val f = Together.decide(st, c.long("stateAt")!!, c.long("offset"), c.long("now")!!, local, c.long("lastSeek"))) {
+                        null -> "none"
+                        is Together.Follow.Load -> "load:${f.track.id}@${num(f.pos)}"
+                        Together.Follow.Play -> "play"
+                        Together.Follow.Pause -> "pause"
+                        is Together.Follow.Seek -> "seek:${num(f.pos)}"
+                        Together.Follow.Stop -> "stop"
+                    }
+                    assertEquals(c.s("what"), c.s("expect"), got)
+                }
+                else -> error("unknown case kind ${c.s("kind")}")
+            }
         }
     }
 }

@@ -1,0 +1,652 @@
+{
+ "about": "Listen together (docs/listen-together.md): encryption, invites and the guest's follow rules. Read by core/tests/parity.rs and ParityLogicTest.kt; the ciphertexts were made with Python's cryptography (AES-GCM), a third implementation.",
+ "cases": [
+  {
+   "kind": "seal",
+   "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "room": "a0a1a2a3a4a5a6a7a8",
+   "sender": "01020304",
+   "counter": 1,
+   "plain": "{\"t\":\"hello\",\"name\":\"Аня 🎧\",\"client\":\"android\",\"v\":1}",
+   "sealed": "01010203040000000000000001aad3b31c216502a664558650f799dca61e1ea4f52395e63a0bd48a05f4e1345f6fb60a24aa464849c44c59b6db03924eff820398ccd131c2167507145854f445b700b68a73a724e62bfbe9"
+  },
+  {
+   "kind": "seal",
+   "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "room": "a0a1a2a3a4a5a6a7a8",
+   "sender": "deadbeef",
+   "counter": 1099511627781,
+   "plain": "{\"t\":\"bye\"}",
+   "sealed": "01deadbeef0000010000000005d768ff8c8bde5162d739c28ca5fa1abbfad28d4eb0cff7c4353a30"
+  },
+  {
+   "kind": "open_fails",
+   "what": "another room in the additional data",
+   "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "room": "a0a1a2a3a4a5a6a7a8",
+   "sealed": "010000000000000000000000016ef4cbde7ed652676b0c2cefd37378a72b04d32389c998b15d8d40"
+  },
+  {
+   "kind": "open_fails",
+   "what": "wrong key",
+   "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "room": "a0a1a2a3a4a5a6a7a8",
+   "sealed": "0100000000000000000000000152e35000ce5405a5cc222049dc95b7e91ea41830e079e228258412"
+  },
+  {
+   "kind": "invite",
+   "room": "a0a1a2a3a4a5a6a7a8",
+   "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "relay": null,
+   "code": "AaChoqOkpaanqAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+   "link": "wavy://join/AaChoqOkpaanqAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+   "topic": "wavy/oKGio6Slpqeo"
+  },
+  {
+   "kind": "invite",
+   "room": "a0a1a2a3a4a5a6a7a8",
+   "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "relay": "wss://user:pw@relay.example.org:8443/mqtt",
+   "code": "AaChoqOkpaanqAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+   "link": "wavy://join/AaChoqOkpaanqAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f?relay=wss%3A%2F%2Fuser%3Apw%40relay.example.org%3A8443%2Fmqtt",
+   "topic": "wavy/oKGio6Slpqeo"
+  },
+  {
+   "kind": "parse",
+   "text": "Listen with me in Wavy: wavy://join/AaChoqOkpaanqAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f 🎧",
+   "ok": true,
+   "room": "a0a1a2a3a4a5a6a7a8",
+   "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "relay": null
+  },
+  {
+   "kind": "parse",
+   "text": "WAVY://JOIN/AaChoqOkpaanqAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+   "ok": true,
+   "room": "a0a1a2a3a4a5a6a7a8",
+   "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "relay": null
+  },
+  {
+   "kind": "parse",
+   "text": "  AaChoqOkpaanqAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f\n",
+   "ok": true,
+   "room": "a0a1a2a3a4a5a6a7a8",
+   "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "relay": null
+  },
+  {
+   "kind": "parse",
+   "text": "wavy://join/AaChoqOkpaanqAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f?relay=wss%3A%2F%2Fuser%3Apw%40relay.example.org%3A8443%2Fmqtt",
+   "ok": true,
+   "room": "a0a1a2a3a4a5a6a7a8",
+   "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+   "relay": "wss://user:pw@relay.example.org:8443/mqtt"
+  },
+  {
+   "kind": "parse",
+   "text": "wavy://join/AaChoqOkpaanqAABAgMEBQYHCAkKCwwNDg8QERIT",
+   "ok": false,
+   "room": null,
+   "key": null,
+   "relay": null
+  },
+  {
+   "kind": "parse",
+   "text": "wavy://join/AqChoqOkpaanqAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+   "ok": false,
+   "room": null,
+   "key": null,
+   "relay": null
+  },
+  {
+   "kind": "parse",
+   "text": "https://youtube.com/watch?v=x",
+   "ok": false,
+   "room": null,
+   "key": null,
+   "relay": null
+  },
+  {
+   "kind": "follow",
+   "what": "nothing loaded: load at the host's position (offset known)",
+   "state": {
+    "ts": 10000,
+    "track": {
+     "id": "yt_a",
+     "type": "youtube",
+     "videoId": "dQw4w9WgXcQ",
+     "title": "Song",
+     "artist": "Band",
+     "duration": 200.0
+    },
+    "playing": true,
+    "pos": 30.0,
+    "queue": [],
+    "allowAdd": true,
+    "peers": [
+     {
+      "id": "01020304",
+      "name": "Host"
+     }
+    ]
+   },
+   "stateAt": 9000,
+   "offset": 500,
+   "now": 12000,
+   "local": {
+    "track": null,
+    "playing": false,
+    "pos": 0.0,
+    "duration": 200.0,
+    "loading": false
+   },
+   "lastSeek": null,
+   "expect": "load:yt_a@32.5"
+  },
+  {
+   "kind": "follow",
+   "what": "no offset yet: count from when the state arrived",
+   "state": {
+    "ts": 10000,
+    "track": {
+     "id": "yt_a",
+     "type": "youtube",
+     "videoId": "dQw4w9WgXcQ",
+     "title": "Song",
+     "artist": "Band",
+     "duration": 200.0
+    },
+    "playing": true,
+    "pos": 30.0,
+    "queue": [],
+    "allowAdd": true,
+    "peers": [
+     {
+      "id": "01020304",
+      "name": "Host"
+     }
+    ]
+   },
+   "stateAt": 11000,
+   "offset": null,
+   "now": 12000,
+   "local": {
+    "track": null,
+    "playing": false,
+    "pos": 0.0,
+    "duration": 200.0,
+    "loading": false
+   },
+   "lastSeek": null,
+   "expect": "load:yt_a@31"
+  },
+  {
+   "kind": "follow",
+   "what": "in sync",
+   "state": {
+    "ts": 10000,
+    "track": {
+     "id": "yt_a",
+     "type": "youtube",
+     "videoId": "dQw4w9WgXcQ",
+     "title": "Song",
+     "artist": "Band",
+     "duration": 200.0
+    },
+    "playing": true,
+    "pos": 30.0,
+    "queue": [],
+    "allowAdd": true,
+    "peers": [
+     {
+      "id": "01020304",
+      "name": "Host"
+     }
+    ]
+   },
+   "stateAt": 9000,
+   "offset": 0,
+   "now": 12000,
+   "local": {
+    "track": "yt_a",
+    "playing": true,
+    "pos": 32.0,
+    "duration": 200.0,
+    "loading": false
+   },
+   "lastSeek": null,
+   "expect": "none"
+  },
+  {
+   "kind": "follow",
+   "what": "1.4 s off is fine",
+   "state": {
+    "ts": 10000,
+    "track": {
+     "id": "yt_a",
+     "type": "youtube",
+     "videoId": "dQw4w9WgXcQ",
+     "title": "Song",
+     "artist": "Band",
+     "duration": 200.0
+    },
+    "playing": true,
+    "pos": 30.0,
+    "queue": [],
+    "allowAdd": true,
+    "peers": [
+     {
+      "id": "01020304",
+      "name": "Host"
+     }
+    ]
+   },
+   "stateAt": 9000,
+   "offset": 0,
+   "now": 12000,
+   "local": {
+    "track": "yt_a",
+    "playing": true,
+    "pos": 30.6,
+    "duration": 200.0,
+    "loading": false
+   },
+   "lastSeek": null,
+   "expect": "none"
+  },
+  {
+   "kind": "follow",
+   "what": "drifted: seek",
+   "state": {
+    "ts": 10000,
+    "track": {
+     "id": "yt_a",
+     "type": "youtube",
+     "videoId": "dQw4w9WgXcQ",
+     "title": "Song",
+     "artist": "Band",
+     "duration": 200.0
+    },
+    "playing": true,
+    "pos": 30.0,
+    "queue": [],
+    "allowAdd": true,
+    "peers": [
+     {
+      "id": "01020304",
+      "name": "Host"
+     }
+    ]
+   },
+   "stateAt": 9000,
+   "offset": 0,
+   "now": 12000,
+   "local": {
+    "track": "yt_a",
+    "playing": true,
+    "pos": 29.0,
+    "duration": 200.0,
+    "loading": false
+   },
+   "lastSeek": null,
+   "expect": "seek:32"
+  },
+  {
+   "kind": "follow",
+   "what": "drifted, but seeked 2 s ago",
+   "state": {
+    "ts": 10000,
+    "track": {
+     "id": "yt_a",
+     "type": "youtube",
+     "videoId": "dQw4w9WgXcQ",
+     "title": "Song",
+     "artist": "Band",
+     "duration": 200.0
+    },
+    "playing": true,
+    "pos": 30.0,
+    "queue": [],
+    "allowAdd": true,
+    "peers": [
+     {
+      "id": "01020304",
+      "name": "Host"
+     }
+    ]
+   },
+   "stateAt": 9000,
+   "offset": 0,
+   "now": 12000,
+   "local": {
+    "track": "yt_a",
+    "playing": true,
+    "pos": 29.0,
+    "duration": 200.0,
+    "loading": false
+   },
+   "lastSeek": 10000,
+   "expect": "none"
+  },
+  {
+   "kind": "follow",
+   "what": "drifted, seeked 3 s ago",
+   "state": {
+    "ts": 10000,
+    "track": {
+     "id": "yt_a",
+     "type": "youtube",
+     "videoId": "dQw4w9WgXcQ",
+     "title": "Song",
+     "artist": "Band",
+     "duration": 200.0
+    },
+    "playing": true,
+    "pos": 30.0,
+    "queue": [],
+    "allowAdd": true,
+    "peers": [
+     {
+      "id": "01020304",
+      "name": "Host"
+     }
+    ]
+   },
+   "stateAt": 9000,
+   "offset": 0,
+   "now": 12000,
+   "local": {
+    "track": "yt_a",
+    "playing": true,
+    "pos": 29.0,
+    "duration": 200.0,
+    "loading": false
+   },
+   "lastSeek": 9000,
+   "expect": "seek:32"
+  },
+  {
+   "kind": "follow",
+   "what": "still loading: wait",
+   "state": {
+    "ts": 10000,
+    "track": {
+     "id": "yt_a",
+     "type": "youtube",
+     "videoId": "dQw4w9WgXcQ",
+     "title": "Song",
+     "artist": "Band",
+     "duration": 200.0
+    },
+    "playing": true,
+    "pos": 30.0,
+    "queue": [],
+    "allowAdd": true,
+    "peers": [
+     {
+      "id": "01020304",
+      "name": "Host"
+     }
+    ]
+   },
+   "stateAt": 9000,
+   "offset": 0,
+   "now": 12000,
+   "local": {
+    "track": "yt_a",
+    "playing": false,
+    "pos": 0.0,
+    "duration": 200.0,
+    "loading": true
+   },
+   "lastSeek": null,
+   "expect": "none"
+  },
+  {
+   "kind": "follow",
+   "what": "host plays, guest paused",
+   "state": {
+    "ts": 10000,
+    "track": {
+     "id": "yt_a",
+     "type": "youtube",
+     "videoId": "dQw4w9WgXcQ",
+     "title": "Song",
+     "artist": "Band",
+     "duration": 200.0
+    },
+    "playing": true,
+    "pos": 30.0,
+    "queue": [],
+    "allowAdd": true,
+    "peers": [
+     {
+      "id": "01020304",
+      "name": "Host"
+     }
+    ]
+   },
+   "stateAt": 9000,
+   "offset": 0,
+   "now": 12000,
+   "local": {
+    "track": "yt_a",
+    "playing": false,
+    "pos": 32.0,
+    "duration": 200.0,
+    "loading": false
+   },
+   "lastSeek": null,
+   "expect": "play"
+  },
+  {
+   "kind": "follow",
+   "what": "host paused, guest plays",
+   "state": {
+    "ts": 10000,
+    "track": {
+     "id": "yt_a",
+     "type": "youtube",
+     "videoId": "dQw4w9WgXcQ",
+     "title": "Song",
+     "artist": "Band",
+     "duration": 200.0
+    },
+    "playing": false,
+    "pos": 30.0,
+    "queue": [],
+    "allowAdd": true,
+    "peers": [
+     {
+      "id": "01020304",
+      "name": "Host"
+     }
+    ]
+   },
+   "stateAt": 9000,
+   "offset": 0,
+   "now": 12000,
+   "local": {
+    "track": "yt_a",
+    "playing": true,
+    "pos": 30.0,
+    "duration": 200.0,
+    "loading": false
+   },
+   "lastSeek": null,
+   "expect": "pause"
+  },
+  {
+   "kind": "follow",
+   "what": "both paused at different places: seek",
+   "state": {
+    "ts": 10000,
+    "track": {
+     "id": "yt_a",
+     "type": "youtube",
+     "videoId": "dQw4w9WgXcQ",
+     "title": "Song",
+     "artist": "Band",
+     "duration": 200.0
+    },
+    "playing": false,
+    "pos": 30.0,
+    "queue": [],
+    "allowAdd": true,
+    "peers": [
+     {
+      "id": "01020304",
+      "name": "Host"
+     }
+    ]
+   },
+   "stateAt": 9000,
+   "offset": 0,
+   "now": 12000,
+   "local": {
+    "track": "yt_a",
+    "playing": false,
+    "pos": 10.0,
+    "duration": 200.0,
+    "loading": false
+   },
+   "lastSeek": null,
+   "expect": "seek:30"
+  },
+  {
+   "kind": "follow",
+   "what": "near the end of the guest's version: don't seek past it",
+   "state": {
+    "ts": 10000,
+    "track": {
+     "id": "yt_a",
+     "type": "youtube",
+     "videoId": "dQw4w9WgXcQ",
+     "title": "Song",
+     "artist": "Band",
+     "duration": 200.0
+    },
+    "playing": true,
+    "pos": 190.0,
+    "queue": [],
+    "allowAdd": true,
+    "peers": [
+     {
+      "id": "01020304",
+      "name": "Host"
+     }
+    ]
+   },
+   "stateAt": 9000,
+   "offset": 0,
+   "now": 12000,
+   "local": {
+    "track": "yt_a",
+    "playing": true,
+    "pos": 170.0,
+    "duration": 193.0,
+    "loading": false
+   },
+   "lastSeek": null,
+   "expect": "none"
+  },
+  {
+   "kind": "follow",
+   "what": "another track",
+   "state": {
+    "ts": 10000,
+    "track": {
+     "id": "yt_a",
+     "type": "youtube",
+     "videoId": "dQw4w9WgXcQ",
+     "title": "Song",
+     "artist": "Band",
+     "duration": 200.0
+    },
+    "playing": true,
+    "pos": 0.0,
+    "queue": [],
+    "allowAdd": true,
+    "peers": [
+     {
+      "id": "01020304",
+      "name": "Host"
+     }
+    ]
+   },
+   "stateAt": 9000,
+   "offset": 0,
+   "now": 10000,
+   "local": {
+    "track": "yt_old",
+    "playing": true,
+    "pos": 0.0,
+    "duration": 200.0,
+    "loading": false
+   },
+   "lastSeek": null,
+   "expect": "load:yt_a@0"
+  },
+  {
+   "kind": "follow",
+   "what": "host stopped",
+   "state": {
+    "ts": 10000,
+    "track": null,
+    "playing": false,
+    "pos": 0.0,
+    "queue": [],
+    "allowAdd": true,
+    "peers": [
+     {
+      "id": "01020304",
+      "name": "Host"
+     }
+    ]
+   },
+   "stateAt": 9000,
+   "offset": 0,
+   "now": 12000,
+   "local": {
+    "track": "yt_a",
+    "playing": true,
+    "pos": 0.0,
+    "duration": 200.0,
+    "loading": false
+   },
+   "lastSeek": null,
+   "expect": "stop"
+  },
+  {
+   "kind": "follow",
+   "what": "host stopped, guest idle",
+   "state": {
+    "ts": 10000,
+    "track": null,
+    "playing": false,
+    "pos": 0.0,
+    "queue": [],
+    "allowAdd": true,
+    "peers": [
+     {
+      "id": "01020304",
+      "name": "Host"
+     }
+    ]
+   },
+   "stateAt": 9000,
+   "offset": 0,
+   "now": 12000,
+   "local": {
+    "track": null,
+    "playing": false,
+    "pos": 0.0,
+    "duration": 200.0,
+    "loading": false
+   },
+   "lastSeek": null,
+   "expect": "none"
+  }
+ ]
+}

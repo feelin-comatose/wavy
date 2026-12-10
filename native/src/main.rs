@@ -27,6 +27,7 @@ mod podcasts;
 mod tagfix;
 mod hifi;
 mod wasapi;
+mod listen;
 use theme::p as th;
 
 use eframe::egui::{self, Align, Align2, Color32, ColorImage, CornerRadius, FontId, Id, Layout, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, TextureOptions, Vec2};
@@ -239,6 +240,8 @@ enum Act {
     EditTrack(String, String, String, String), TrackCover(String), MergeDupes(Vec<Vec<String>>), SetFolder(String, Option<String>), Radio(String),
     /// artist page (artist.rs): open by channel id or "?Name" / play the artist's radio / follow or unfollow
     Artist(String), ArtistRadio, Follow(wavy_core::artist::ArtistRef, bool),
+    /// listen together: open the window, start, join, leave… (listen.rs)
+    Listen(listen::Do),
 }
 
 struct App {
@@ -434,6 +437,8 @@ struct App {
     sub_form: (String, String, String, bool),
     /// romaji for the shown lyrics: (track id, one per synced line, for plain lyrics the whole text)
     romaji: Option<(String, Vec<Option<String>>, String)>,
+    /// "Listen together" session and window (listen.rs)
+    listen: listen::Listen,
     /// own background picture behind the panels (None — plain theme colors)
     bg_tex: Option<TextureHandle>,
 }
@@ -501,7 +506,7 @@ impl App {
             show_video: false, fullscreen: false, video: None, video_loading: None, video_dl: None, video_error: None, upd: None, upd_checked: None, started: Instant::now(), pre_fullscreen: None, restore_window: None,
             _hotkeys: hotkeys, hk_rx, hk_keys, hk_capture: None,
             media_info: None, audio_sel: 0, sub_sel: None, watched_mark: None,
-            ff, reload_after_ff: false, exporting: false, cut_retries: None, counted: None, drag_ids: None, drop_at: None, hover_row: None, drag_queue: None, muted_vol: 0.0, focus_filter: false, quitting: false, sleep: None, radio: Vec::new(), show_lyrics: false, lyrics: None, lyrics_line: None, stats_period: 0, skips: None, auto_skipped: HashSet::new(), next_ep: None, stay_ep: None, shiki_code: String::new(), twitch: None, sr_tx, sr_rx, skip_vote: Default::default(), remote: { let (t, r) = channel(); (Default::default(), Default::default(), t, r) }, reward_bind: false, themes_busy: None, palette: None, docs_anchor: None, sound_open: false, acc: AccState::Off, google_login: None, wave_on: false, wave_busy: false, foryou: Default::default(), artist: Default::default(), hifi: Default::default(), lfm_np: None, lfm_done: None, lfm_started: 0, lfm_token: None, twitch_device: None, sr_last: Default::default(), sr_by: HashMap::new(), cache_size: None, cache_trimmed: Instant::now() - Duration::from_secs(3600), cache_counting: false, wifi: None, xfaded: None, tray: None, instance: None, cjk_loaded: false, cjk_check: Instant::now() - Duration::from_secs(60), api_rx, addon_list: Vec::new(), addon_run: Default::default(), api_token, api_pushed: Instant::now(), devices: None, undo: None, watch_checked: Instant::now() - Duration::from_secs(290), releases_checked: Instant::now() - Duration::from_secs(6 * 3600 - 60), releases_busy: false, watch_busy: Default::default(), station: None, radio_retry: None, lb_input: String::new(), lb_busy: false, spectrum: viz::Spectrum::new(32), al_input: String::new(), al_busy: false, sub_form: Default::default(), romaji: None, bg_tex: None,
+            ff, reload_after_ff: false, exporting: false, cut_retries: None, counted: None, drag_ids: None, drop_at: None, hover_row: None, drag_queue: None, muted_vol: 0.0, focus_filter: false, quitting: false, sleep: None, radio: Vec::new(), show_lyrics: false, lyrics: None, lyrics_line: None, stats_period: 0, skips: None, auto_skipped: HashSet::new(), next_ep: None, stay_ep: None, shiki_code: String::new(), twitch: None, sr_tx, sr_rx, skip_vote: Default::default(), remote: { let (t, r) = channel(); (Default::default(), Default::default(), t, r) }, reward_bind: false, themes_busy: None, palette: None, docs_anchor: None, sound_open: false, acc: AccState::Off, google_login: None, wave_on: false, wave_busy: false, foryou: Default::default(), artist: Default::default(), hifi: Default::default(), lfm_np: None, lfm_done: None, lfm_started: 0, lfm_token: None, twitch_device: None, sr_last: Default::default(), sr_by: HashMap::new(), cache_size: None, cache_trimmed: Instant::now() - Duration::from_secs(3600), cache_counting: false, wifi: None, xfaded: None, tray: None, instance: None, cjk_loaded: false, cjk_check: Instant::now() - Duration::from_secs(60), api_rx, addon_list: Vec::new(), addon_run: Default::default(), api_token, api_pushed: Instant::now(), devices: None, undo: None, watch_checked: Instant::now() - Duration::from_secs(290), releases_checked: Instant::now() - Duration::from_secs(6 * 3600 - 60), releases_busy: false, watch_busy: Default::default(), station: None, radio_retry: None, lb_input: String::new(), lb_busy: false, spectrum: viz::Spectrum::new(32), al_input: String::new(), al_busy: false, sub_form: Default::default(), romaji: None, listen: Default::default(), bg_tex: None,
         };
         app.fix_episode_numbers();
         if s.yt_account && !s.yt_cookies.is_empty() { app.connect_account(&cc.egui_ctx); }
@@ -932,9 +937,11 @@ impl App {
     }
 
     fn apply(&mut self, a: Act, ctx: &egui::Context) {
+        let Some(a) = self.listen_guard(a) else { return };
         match a {
             Act::Pod(a) => self.pod_apply(a, ctx),
             Act::Tag(a) => self.tag_apply(a, ctx),
+            Act::Listen(d) => self.listen_do(d, ctx),
             Act::Play(ids, i, sh) => { self.wave_on = false; self.play_list(ids, i, sh, ctx) }
             Act::TogglePlay => {
                 if self.current.is_none() { let ids = self.list_ids(); self.play_list(ids, 0, false, ctx); }
@@ -1769,7 +1776,7 @@ impl App {
         if st.crossfade > 0.0 && !self.loading && self.audio.is_playing() && !self.audio.exclusive_active() && self.sleep != Some(Sleep::EndOfTrack) && st.repeat != "one" {
             if let Some(t) = self.current.clone() {
                 let dur = if self.audio.duration > 0.0 { self.audio.duration } else { t.duration };
-                let has_next = self.qi + 1 < self.queue.len() || st.repeat == "all";
+                let has_next = (self.qi + 1 < self.queue.len() || st.repeat == "all") && !self.listen.guest();
                 if has_next && dur > st.crossfade as f64 * 3.0 && self.audio.position() >= dur - st.crossfade as f64 && self.xfaded.as_deref() != Some(t.id.as_str()) {
                     self.xfaded = Some(t.id.clone());
                     self.audio.begin_crossfade(st.crossfade);
@@ -2064,8 +2071,9 @@ impl App {
                 self.audio.stop();
                 self.push_state();
                 self.toast(l!("Таймер сна: трек доиграл, спокойной ночи", "Sleep timer: the track finished, good night"), false);
-            } else { self.next(true, ctx); }
+            } else if !self.listen.guest() { self.next(true, ctx); } // a guest waits for the host's next track
         }
+        self.listen_tick(ctx);
         let state = (self.current.as_ref().map(|t| t.id.clone()), self.audio.is_playing());
         if state != self.last_pushed && !self.loading { self.push_state(); }
         self.sync_clock();
@@ -2082,8 +2090,8 @@ impl App {
                 Toggle => self.apply(Act::TogglePlay, ctx),
                 Play => if !self.audio.is_playing() { self.apply(Act::TogglePlay, ctx) },
                 Pause => if self.audio.is_playing() { self.apply(Act::TogglePlay, ctx) },
-                Next => self.next(false, ctx),
-                Prev => self.prev(ctx),
+                Next => self.apply(Act::Next, ctx),
+                Prev => self.apply(Act::Prev, ctx),
                 SeekTo(s) => self.apply(Act::Seek(s), ctx),
                 SeekBy(d) => { let p = self.audio.position(); self.apply(Act::Seek((p + d).max(0.0)), ctx) }
             }
@@ -2290,7 +2298,7 @@ impl App {
 impl eframe::App for App {
     fn clear_color(&self, _v: &egui::Visuals) -> [f32; 4] { [0.0; 4] } // transparency for the overlay window
 
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) { self.save_session(); self.addon_run.stop_all(); }
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) { self.save_session(); self.addon_run.stop_all(); self.listen_quit(); }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
@@ -2358,6 +2366,7 @@ impl eframe::App for App {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(see(th().bg, if self.show_video { 1.0 } else { glass })).inner_margin(egui::Margin { left: 28, right: 20, top: 24, bottom: 0 }))
             .show(ui, |ui| if self.show_video { self.video_view(ui, &mut acts) } else { self.main_view(ui, &mut acts) });
 
+        if self.listen.open { self.listen_ui(&ctx, &mut acts); }
         self.modal_ui(&ctx, &mut acts);
         self.toast_ui(&ctx);
         self.undo_ui(&ctx, &mut acts);
@@ -2398,7 +2407,8 @@ impl App {
             if i.key_pressed(egui::Key::R) && !i.modifiers.ctrl { acts.push(Act::Repeat); }
             if i.modifiers.command && i.key_pressed(egui::Key::F) { self.focus_filter = true; }
             for ev in &i.events {
-                if let egui::Event::Paste(t) = ev { if t.trim().starts_with("http") { acts.push(Act::Modal(Modal::ImportUrl { url: t.trim().into(), into: false, busy: false, err: None })); } }
+                if let egui::Event::Paste(t) = ev { if t.trim().starts_with("http") { acts.push(Act::Modal(Modal::ImportUrl { url: t.trim().into(), into: false, busy: false, err: None })); }
+                    else if t.to_ascii_lowercase().contains("wavy://join/") { acts.push(Act::Listen(listen::Do::Join(t.clone()))); } }
             }
         });
     }
@@ -2445,7 +2455,7 @@ impl App {
             });
         });
         let pls = self.store.lock().unwrap().lib.playlists.clone();
-        let foot = 132.0;
+        let foot = 166.0;
         egui::ScrollArea::vertical().max_height(ui.available_height() - foot).auto_shrink([false, true]).show(ui, |ui| {
             if pls.is_empty() { ui.label(RichText::new(l!("Пока пусто", "Nothing here yet")).color(th().muted)); }
             let mut folders: Vec<String> = pls.iter().filter_map(|p| p.folder.clone()).collect();
@@ -2471,6 +2481,7 @@ impl App {
         });
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
             if nav(ui, l!("\u{E3E8}  Справка", "\u{E3E8}  Help"), matches!(self.view, View::Docs(_)), None).on_hover_text(l!("Описание всех настроек (F1)", "Every setting explained (F1)")).clicked() { acts.push(Act::Docs("customization.md".into())); }
+            if nav(ui, &self.listen_label(), self.listen.session.is_some(), None).on_hover_text(l!("Слушать музыку вместе с друзьями — синхронно, где бы они ни были", "Listen with friends in sync, wherever they are")).clicked() { acts.push(Act::Listen(listen::Do::Open)); }
             let d = if self.discord_status.connected { "\u{E61A}" } else { "" };
             if nav(ui, &lf!("\u{E272}  Настройки  {d}", "\u{E272}  Settings  {d}"), false, None).clicked() {
                 let s = self.settings();
@@ -3165,6 +3176,7 @@ impl App {
                     glyph(ui.painter(), r.center(), "\u{E2A8}", FontId::new(17.0, if on { egui::FontFamily::Name("fill".into()) } else { egui::FontFamily::Proportional }), if on { th().accent } else if resp.hovered() { th().text } else { th().muted });
                     if resp.on_hover_text(if on { l!("Убрать из «Любимого» (L)", "Remove from “Liked” (L)") } else { l!("В «Любимое» (L)", "Add to “Liked” (L)") }).clicked() { acts.push(Act::Like(vec![t.id.clone()], !on)); }
                 }
+                if self.listen.session.is_some() && icon_btn(ui, "\u{E4D6}", 34.0, true).on_hover_text(self.listen_label()).clicked() { acts.push(Act::Listen(listen::Do::Open)); }
                 if self.current.is_some() && icon_btn(ui, "\u{E802}", 34.0, false).on_hover_text(l!("Что это играет? (Shazam) — например, опенинг в аниме", "What's playing? (Shazam) — e.g. an anime opening")).clicked() { acts.push(Act::Shazam); }
             });
         });
@@ -3427,6 +3439,7 @@ impl App {
         add("\u{E256}", l!("Добавить папку", "Add a folder"), "", "import импорт folder", Cmd::Act(Act::ImportFolder));
         add("\u{E2E2}", l!("Импорт по ссылке", "Import by link"), "Ctrl+V", "youtube spotify url link плейлист", Cmd::Act(Act::Modal(Modal::ImportUrl { url: String::new(), into: false, busy: false, err: None })));
         if self.acc == AccState::On { add("\u{E802}", l!("Моя волна", "My wave"), "", "wave волна радио рекомендации", Cmd::Act(Act::Wave(false))); }
+        add("\u{E2A6}", l!("Слушать вместе", "Listen together"), "", "listen together jam group session friends invite вместе друзья сессия приглашение", Cmd::Act(Act::Listen(listen::Do::Open)));
         add("\u{E272}", l!("Настройки", "Settings"), "", "settings discord twitch last.fm хоткеи бэкап", Cmd::Settings);
         add("\u{E036}", l!("Проверить обновления", "Check for updates"), "", "update версия", Cmd::Act(Act::CheckUpdate));
         for (rule, name, hint) in wavy_core::store::SMART { add("\u{E5FE}", wavy_core::i18n::tr(name), wavy_core::i18n::tr(hint), "умный smart", Cmd::Act(Act::View(View::Smart(rule.to_string())))); }

@@ -146,8 +146,8 @@ fun TrackRow(t: Track, index: Int?, playing: Boolean, onClick: () -> Unit, menu:
 /** Track menu: play next, add to queue, add to playlist, delete. */
 @Composable
 fun TrackMenu(ids: List<String>, close: () -> Unit, playlistId: String? = null, onAddToPlaylist: (List<String>) -> Unit) {
-    DropdownMenuItem({ Text(L("Играть далее", "Play next")) }, onClick = { PlayerConn.playNext(ids); AppState.say(L("Сыграет следующим", "Will play next")); close() })
-    DropdownMenuItem({ Text(L("Добавить в очередь", "Add to queue")) }, onClick = { PlayerConn.enqueue(ids); AppState.say(L("Добавлено в очередь", "Added to queue")); close() })
+    DropdownMenuItem({ Text(L("Играть далее", "Play next")) }, onClick = { PlayerConn.playNext(ids); if (!PlayerConn.guest) AppState.say(L("Сыграет следующим", "Will play next")); close() })
+    DropdownMenuItem({ Text(L("Добавить в очередь", "Add to queue")) }, onClick = { PlayerConn.enqueue(ids); if (!PlayerConn.guest) AppState.say(L("Добавлено в очередь", "Added to queue")); close() })
     DropdownMenuItem({ Text(L("Добавить в плейлист…", "Add to playlist…")) }, onClick = { close(); onAddToPlaylist(ids) })
     val liked = ids.all { Store.isLiked(it) }
     DropdownMenuItem({ Text(if (liked) L("Убрать из «Любимого»", "Remove from “Liked”") else L("В «Любимое»", "Add to “Liked”")) }, onClick = {

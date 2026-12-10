@@ -58,6 +58,7 @@ Every push to `main` runs `.github/workflows/release.yml`. It runs `wavy-core` t
   - `podcast.rs`: podcast subscriptions in `Library.podcasts` (RSS parsed by hand, iTunes Search API for finding shows), episodes with position/played/download. Episodes are built into `Track`s on the fly (`Store::episode_track`, ids `pod_…`), so they stay out of plays, history, Recap, smart playlists, "For you" and scrobbling (`main.rs` skips `kind == "podcast"` there). UI: `native/src/podcasts.rs`. Manual check: `core/examples/podcast_check.rs` (also checks MusicBrainz).
   - `musicbrainz.rs`: tag lookup (recording search by title/artist/length), Cover Art Archive covers, writing tags into files with lofty. One request per second (global limiter) and a `Wavy/<build> (…)` User-Agent, as MusicBrainz requires. UI (review dialog, "Find missing covers", editing many tracks): `native/src/tagfix.rs`.
   - `folders.rs`: the folder view's tree (collapsed single-child chains); UI `native/src/folders.rs`.
+  - `together.rs`: "Listen together" (Spotify Jam–style sessions): invite codes, AES-256-GCM envelopes, the message protocol and the host/guest `Session` (drift correction in `decide`). `mqtt.rs`: a minimal MQTT 3.1.1-over-WebSocket client, the default relay transport (public broker, or the user's own in `together.relay`). Protocol and self-hosting: `docs/listen-together.md`; bump `PROTOCOL` only for incompatible changes. UI: `native/src/listen.rs` (`listen_guard` in `apply` turns a guest's playback acts into suggestions). Manual live check: `core/examples/together_check.rs`.
   - `addons.rs`: addons are separate processes started from `data_dir/addons/<id>/addon.json`; they get `WAVY_API`/`WAVY_TOKEN` and die with Wavy (job object / `PR_SET_PDEATHSIG`). The API is documented in `docs/addons.md`; keep it backward compatible (addons are written by other people), and add new commands to `API_COMMANDS` and to `api_tick` in `main.rs`.
 - **`native`** is the executable:
   - `main.rs` is very large and holds the whole egui app.
@@ -97,7 +98,7 @@ Every push to `main` runs `.github/workflows/release.yml`. It runs `wavy-core` t
 
 ## In-app help
 
-`docs/customization.md` and `docs/shuffle.md` (each with a Russian twin `*.ru.md`) and `docs/addons.md` (English only) are shown inside both apps in the interface language: desktop `native/src/docs.rs` (Help in the sidebar, F1) through `core/src/markdown.rs`; Android `ui/DocsScreen.kt` through `data/Markdown.kt` (the `docs/` folder is bundled as assets). Keep each English guide and its Russian twin in sync, and keep links between guides as relative file links with GitHub-style `#anchors`: tests in both apps check that every link resolves. The two Markdown readers mirror each other (`MarkdownLogicTest`); they handle only what the guides use, so check a guide in the app after adding new Markdown syntax.
+`docs/customization.md`, `docs/shuffle.md` and `docs/listen-together.md` (each with a Russian twin `*.ru.md`) and `docs/addons.md` (English only) are shown inside both apps in the interface language: desktop `native/src/docs.rs` (Help in the sidebar, F1) through `core/src/markdown.rs`; Android `ui/DocsScreen.kt` through `data/Markdown.kt` (the `docs/` folder is bundled as assets). Keep each English guide and its Russian twin in sync, and keep links between guides as relative file links with GitHub-style `#anchors`: tests in both apps check that every link resolves. The two Markdown readers mirror each other (`MarkdownLogicTest`); they handle only what the guides use, so check a guide in the app after adding new Markdown syntax.
 - Log messages (`wavy_core::log`) stay Russian only.
 
 ## Android app
@@ -113,6 +114,8 @@ A separate Kotlin implementation with no shared code. Several algorithms are del
 | `data/Store.kt` `albums()` | `store.rs` `albums()` | albums from the library's tracks |
 | `data/Sync.kt` | `sync.rs` | `wavy-export.json` format |
 | `player/Shuffle.kt` | `shuffle.rs` | shuffle (`ShuffleOpts` settings, docs/shuffle.md); tests mirror each other |
+| `data/Together.kt` | `together.rs` | listen together: invite, encryption, messages, session and drift decisions (test vectors in `testdata/parity/together.json`) |
+| `net/Mqtt.kt` | `mqtt.rs` | MQTT-over-WebSocket relay client |
 
 - **Shared test cases.** `testdata/parity/*.json` holds input → expected output for these algorithms. Both `core/tests/parity.rs` and `ParityLogicTest.kt` read them, so a change on one side that the other lacks fails a test. When you change one of these algorithms, update the JSON and both implementations.
 - **Formats.** `Track` JSON fields match between platforms (camelCase; `type` is one of the track kinds above). Android plays `radio` through a `wavyradio://` address resolved in `player/Media.kt` (never cached); `subsonic` tracks aren't synced to it.

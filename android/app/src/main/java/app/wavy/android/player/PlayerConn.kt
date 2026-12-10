@@ -85,7 +85,30 @@ object PlayerConn {
     fun position() = controller?.currentPosition ?: 0L
     fun duration() = controller?.duration?.takeIf { it > 0 } ?: 0L
 
+    /** Listen together, as a guest: the host controls playback; "add to queue" becomes a suggestion (ui/TogetherState.kt). */
+    @Volatile var guest = false
+    var suggest: (List<String>) -> Unit = {}
+    private fun locked(): Boolean {
+        if (guest) app.wavy.android.ui.AppState.say(app.wavy.android.data.L("Вы слушаете вместе — плеером управляет хост. Выйти: Настройки → Слушать вместе", "You're listening together — the host controls the player. Leave: Settings → Listen together"))
+        return guest
+    }
+
+    /** Listen together (guest): play exactly this track from `posMs`, following the host. */
+    fun follow(t: app.wavy.android.data.Track, posMs: Long, play: Boolean) {
+        val c = controller ?: return
+        Store.remember(listOf(t))
+        c.shuffleModeEnabled = false
+        c.repeatMode = Player.REPEAT_MODE_OFF
+        c.setMediaItems(listOf(Media.item(t)), 0, posMs)
+        c.prepare()
+        c.playWhenReady = play
+    }
+    fun followPlay(on: Boolean) { controller?.let { if (on) { if (it.playbackState == Player.STATE_IDLE) it.prepare(); it.play() } else it.pause() } }
+    fun followSeek(ms: Long) { controller?.seekTo(ms) }
+    fun followStop() { controller?.stop() }
+
     fun play(ids: List<String>, start: Int = 0, shuffle: Boolean = false) {
+        if (locked()) return
         val c = controller ?: return
         val items = ids.mapNotNull(Store::track).map(Media::item)
         if (items.isEmpty()) return
@@ -95,6 +118,7 @@ object PlayerConn {
     }
 
     fun playNext(ids: List<String>) {
+        if (guest) return suggest(ids)
         val c = controller ?: return
         if (c.mediaItemCount == 0) return play(ids)
         Shuffle.playNextAt = c.currentMediaItemIndex + 1 // keeps them next in the shuffle order too
@@ -102,17 +126,18 @@ object PlayerConn {
     }
 
     fun enqueue(ids: List<String>) {
+        if (guest) return suggest(ids)
         val c = controller ?: return
         if (c.mediaItemCount == 0) return play(ids)
         c.addMediaItems(ids.mapNotNull(Store::track).map(Media::item))
     }
 
     fun pause() { controller?.pause() }
-    fun toggle() { controller?.let { if (it.isPlaying) it.pause() else { if (it.playbackState == Player.STATE_IDLE) it.prepare(); it.play() } } }
-    fun next() { controller?.seekToNextMediaItem() }
-    fun prev() { controller?.seekToPrevious() }
-    fun seek(ms: Long) { controller?.seekTo(ms) }
-    fun jump(index: Int) { controller?.let { it.seekTo(index, 0); it.play() } }
+    fun toggle() { if (locked()) return; controller?.let { if (it.isPlaying) it.pause() else { if (it.playbackState == Player.STATE_IDLE) it.prepare(); it.play() } } }
+    fun next() { if (locked()) return; controller?.seekToNextMediaItem() }
+    fun prev() { if (locked()) return; controller?.seekToPrevious() }
+    fun seek(ms: Long) { if (locked()) return; controller?.seekTo(ms) }
+    fun jump(index: Int) { if (locked()) return; controller?.let { it.seekTo(index, 0); it.play() } }
 
     fun setShuffle(on: Boolean) { controller?.shuffleModeEnabled = on; Store.settings { it.copy(shuffle = on) } }
     fun cycleRepeat() {

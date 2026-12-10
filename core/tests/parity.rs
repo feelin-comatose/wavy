@@ -80,3 +80,52 @@ fn albums() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn unhex(s: &str) -> Vec<u8> { (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect() }
+
+/// Listen together: encryption (vectors made with a third AES-GCM implementation), invites, the guest's follow rules.
+#[test]
+fn together() {
+    use wavy_core::together::{self as lt, Follow, HostState, Invite, Local};
+    for c in cases("together") {
+        let key: [u8; 32] = c["key"].as_str().map(unhex).unwrap_or_default().try_into().unwrap_or([0; 32]);
+        let room: [u8; 9] = c["room"].as_str().map(unhex).unwrap_or_default().try_into().unwrap_or([0; 9]);
+        match s(&c["kind"]) {
+            "seal" => {
+                let sender: [u8; 4] = unhex(s(&c["sender"])).try_into().unwrap();
+                let counter = c["counter"].as_u64().unwrap();
+                let sealed = lt::seal(&key, &room, sender, counter, s(&c["plain"]).as_bytes());
+                assert_eq!(sealed, unhex(s(&c["sealed"])), "{}", s(&c["plain"]));
+                assert_eq!(lt::open(&key, &room, &sealed).unwrap(), (sender, counter, s(&c["plain"]).as_bytes().to_vec()));
+            }
+            "open_fails" => assert!(lt::open(&key, &room, &unhex(s(&c["sealed"]))).is_err(), "{}", s(&c["what"])),
+            "invite" => {
+                let inv = Invite { room, key, relay: c["relay"].as_str().map(String::from) };
+                assert_eq!(inv.code(), s(&c["code"]));
+                assert_eq!(inv.link(), s(&c["link"]));
+                assert_eq!(inv.topic(), s(&c["topic"]));
+                assert_eq!(Invite::parse(&inv.link()).unwrap(), inv);
+            }
+            "parse" => match (Invite::parse(s(&c["text"])), c["ok"].as_bool().unwrap()) {
+                (Ok(inv), true) => assert_eq!((inv.room, inv.key, inv.relay.as_deref()), (room, key, c["relay"].as_str()), "{}", s(&c["text"])),
+                (Err(_), false) => {}
+                (r, _) => panic!("{}: {:?}", s(&c["text"]), r.map(|i| i.code())),
+            },
+            "follow" => {
+                let st: HostState = serde_json::from_value(c["state"].clone()).unwrap();
+                let l = &c["local"];
+                let local = Local { track: l["track"].as_str().map(String::from), playing: l["playing"].as_bool().unwrap(), pos: l["pos"].as_f64().unwrap(), duration: l["duration"].as_f64().unwrap(), loading: l["loading"].as_bool().unwrap() };
+                let got = match lt::decide(&st, c["stateAt"].as_u64().unwrap(), c["offset"].as_i64(), c["now"].as_u64().unwrap(), &local, c["lastSeek"].as_u64()) {
+                    None => "none".to_string(),
+                    Some(Follow::Load(t, p)) => format!("load:{}@{}", t.id, p),
+                    Some(Follow::Play) => "play".into(),
+                    Some(Follow::Pause) => "pause".into(),
+                    Some(Follow::Seek(p)) => format!("seek:{p}"),
+                    Some(Follow::Stop) => "stop".into(),
+                };
+                assert_eq!(got, s(&c["expect"]), "{}", s(&c["what"]));
+            }
+            k => panic!("unknown case kind {k}"),
+        }
+    }
+}

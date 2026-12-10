@@ -56,6 +56,8 @@ data class Settings(
     /** Wi-Fi sync with the PC: address (192.168.1.5:3738) and PIN from Wavy's settings on the PC */
     val syncAddr: String = "",
     val syncPin: String = "",
+    /** Listen together (docs/listen-together.md); the same fields as core/src/together.rs `TogetherSettings` */
+    val together: TogetherSettings = TogetherSettings(),
     /** interface language: "ru" or "en" */
     val lang: String = "en",
     /** interface theme id (ui/Theme.kt): dark, amoled, light, ocean, sakura, forest, amber, twilight, neon, shrine, mecha, pastel */
@@ -69,6 +71,10 @@ data class Settings(
     /** blur the background picture (Android 12+) so text over it stays easy to read */
     val backgroundBlur: Boolean = false,
 )
+
+/** Listen together: the name others see ("" — the phone's model), own relay ("" — the public default), guests may add songs. */
+@Serializable
+data class TogetherSettings(val name: String = "", val relay: String = "", val allowAdd: Boolean = true)
 
 /** Settings → Look. The phone uses uiScale, compactRows, showCovers, showNumbers, showDuration, hiddenNav (anime, search),
  *  startView (library, playlists, anime, search), remainingTime, lyricsSize; the rest is the desktop's. */

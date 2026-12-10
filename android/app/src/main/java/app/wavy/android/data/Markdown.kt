@@ -149,6 +149,7 @@ object Markdown {
         Triple("customization.md", "customization.ru.md", "customization.md"),
         Triple("shuffle.md", "shuffle.ru.md", "shuffle.md"),
         Triple("addons.md", "addons.md", "addons.md"),
+        Triple("listen-together.md", "listen-together.ru.md", "listen-together.md"),
     )
 
     /** A link target inside a guide ("shuffle.ru.md#где-это-хранится", "#theme") → page id and anchor. */

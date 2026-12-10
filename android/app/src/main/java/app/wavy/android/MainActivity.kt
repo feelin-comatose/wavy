@@ -116,10 +116,17 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_SEND -> {
                 (i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))?.let { importFile(it); return }
                 val text = i.getStringExtra(Intent.EXTRA_TEXT) ?: return
+                if (text.contains("wavy://join/", ignoreCase = true)) { app.wavy.android.ui.TogetherState.join(text); return }
                 // apps send "Title https://…" — take just the link
                 Regex("""(https?://\S+|spotify:\S+)""").find(text)?.value?.let { sharedUrl.value = it }
             }
-            Intent.ACTION_VIEW -> i.data?.let { u -> if (u.scheme == "content" || u.scheme == "file") importFile(u) else sharedUrl.value = u.toString() }
+            Intent.ACTION_VIEW -> i.data?.let { u ->
+                when {
+                    u.scheme == "wavy" -> app.wavy.android.ui.TogetherState.join(u.toString()) // listen together invite
+                    u.scheme == "content" || u.scheme == "file" -> importFile(u)
+                    else -> sharedUrl.value = u.toString()
+                }
+            }
         }
     }
 
@@ -160,6 +167,7 @@ class MainActivity : ComponentActivity() {
         var openAnime by rememberSaveable { mutableStateOf<String?>(null) }
         val shazamOpen by AppState.shazamOpen.collectAsState()
         val remoteOpen by AppState.remoteOpen.collectAsState()
+        val togetherOpen by app.wavy.android.ui.TogetherState.open.collectAsState()
         // episode finished (last 10 %) — mark it
         LaunchedEffect(Unit) {
             while (true) {
@@ -226,6 +234,10 @@ class MainActivity : ComponentActivity() {
                 val st by Store.lib.collectAsState()
                 BackHandler { AppState.remoteOpen.value = false }
                 Box(Modifier.fillMaxSize().statusBarsPadding()) { app.wavy.android.ui.RemoteScreen(st.settings.syncAddr, st.settings.syncPin, back = { AppState.remoteOpen.value = false }) }
+            }
+            if (togetherOpen) {
+                BackHandler { app.wavy.android.ui.TogetherState.open.value = false }
+                Box(Modifier.fillMaxSize().background(app.wavy.android.ui.Bg).statusBarsPadding()) { app.wavy.android.ui.TogetherScreen(back = { app.wavy.android.ui.TogetherState.open.value = false }) }
             }
         }
         app.wavy.android.ui.PickDialogs()

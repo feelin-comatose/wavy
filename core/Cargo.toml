@@ -23,6 +23,10 @@ md-5 = "0.10"
 tungstenite = { version = "0.27", default-features = false, features = ["handshake"] }
 matroska-demuxer = "0.8"
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread"] }
+# "Listen together": AES-GCM for messages and TLS for the relay (both already in the build through ureq's rustls)
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-platform-verifier = "0.7"
 
 # addons: child processes die together with Wavy (job object on Windows, parent-death signal on Linux)
 [target.'cfg(windows)'.dependencies]

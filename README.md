@@ -61,6 +61,7 @@ All builds are on the [Releases](https://github.com/feelin-comatose/wavy/release
 - **Daily mixes**: up to four mixes in "For you", each built around an artist you play a lot: their songs and ones you already know, mixed with similar songs you don't have yet. They change every day; right-click a mix to save it as a playlist.
 - **One search for everything**: "Search" looks through your library and YouTube at once and shows artists, your matching songs, albums, playlists and songs on YouTube.
 - **For you**: a tab of YouTube-style rows of covers. "Because you listened to …" rows hold songs similar to what you play most (YouTube Music radio, without what's already in your library; local files work too). There are also YouTube Music new releases, YouTube charts, and chips for moods and genres that show playlists. Signed in, a "Mixed for you" row starts "My wave". Click a cover to play it, or right-click it to queue the song, add it to a playlist or save an album or playlist as your own synced playlist. No account needed; rows refresh every few hours or with "Refresh".
+- **Listen together**, like a Spotify Jam: start a session in the sidebar ("Listen together"), send the invite link to friends, and everyone hears the same song at the same moment, on a PC or a phone, anywhere. Pause, seeking and track changes follow within about a second; guests can suggest songs for the shared queue (the host can turn that off or remove a guest) and chat. Messages go end-to-end encrypted through a free public relay, or your own: see [docs/listen-together.md](docs/listen-together.md).
 - **Mini player** on top of all windows and a **tray icon** (Windows). The close button can minimise to the tray if you want.
 - **Anime extras**: a "Skip opening" button (timings from AniSkip), optionally skipping automatically; "Next episode in 10 s" during the ending; watched episodes are marked in your Shikimori and/or **AniList** list (each needs your own small app registration; step-by-step instructions are in Settings → Anime). The "Openings and endings" button collects every OP/ED of a title into a playlist (list from AnimeThemes or MyAnimeList, songs from YouTube). Frame screenshot: the "Frame" button or `P` (saved to "Pictures/Wavy"). Subtitles can be loaded from any file (`.ass`, `.srt`, `.vtt`).
 - **For streamers**:
@@ -118,6 +119,7 @@ A native app (Kotlin, Jetpack Compose, Media3) in the `android/` folder.
 - **Smart playlists**: top of the week and month, "On repeat", "Forgotten favorites", "Fresh", "Never played".
 - **Spotify**: tracks are searched for in YouTube Music; the ones not found can be picked by hand, and a badly matched track can be replaced ("Pick another video…" in the menu).
 - **PC remote**: control Wavy on the computer over Wi-Fi.
+- **Listen together** with friends on a PC or phone: Settings → "Listen together", or open an invite link.
 - **Offline**: the "Download" button in a playlist saves YouTube tracks to the phone.
 - **Auto-update**: checks Releases on launch and offers to install the new version.
 

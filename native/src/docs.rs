@@ -5,10 +5,11 @@ use super::*;
 use wavy_core::markdown::{self, Block, Span};
 
 /// (page id, Russian file, English file). The addon API exists in English only.
-const PAGES: [(&str, &str, &str); 3] = [
+const PAGES: [(&str, &str, &str); 4] = [
     ("customization", include_str!("../../docs/customization.ru.md"), include_str!("../../docs/customization.md")),
     ("shuffle", include_str!("../../docs/shuffle.ru.md"), include_str!("../../docs/shuffle.md")),
     ("addons", include_str!("../../docs/addons.md"), include_str!("../../docs/addons.md")),
+    ("listen-together", include_str!("../../docs/listen-together.ru.md"), include_str!("../../docs/listen-together.md")),
 ];
 
 /// "shuffle.ru.md#где-это-хранится" → ("shuffle", Some("где-это-хранится")). A bare "#x" stays on `cur`.
@@ -56,7 +57,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(RichText::new(l!("\u{E3E8}  Справка", "\u{E3E8}  Help")).size(26.0).family(bold()).color(th().text));
             ui.add_space(16.0);
-            for (id, name) in [("customization", l!("Все настройки", "All settings")), ("shuffle", l!("Перемешивание", "Shuffle")), ("addons", l!("API аддонов (англ.)", "Addons API"))] {
+            for (id, name) in [("customization", l!("Все настройки", "All settings")), ("shuffle", l!("Перемешивание", "Shuffle")), ("listen-together", l!("Слушать вместе", "Listen together")), ("addons", l!("API аддонов (англ.)", "Addons API"))] {
                 if pill(ui, name, page == id).clicked() && page != id { acts.push(Act::Docs(format!("{id}.md"))); }
             }
         });

@@ -17,7 +17,7 @@ Contents:
 [Window and tray](#window-and-tray) · [Overlay](#overlay) · [Discord](#discord) ·
 [Stream](#stream) · [YouTube](#youtube) · [Cache and offline](#cache-and-offline) ·
 [Scrobbling](#scrobbling) · [Anime](#anime) · [Video](#video) · [Sync with the phone](#sync-with-the-phone) ·
-[Spotify](#spotify) · [Own music server](#own-music-server) · [Music folders](#music-folders) ·
+[Listen together](#listen-together) · [Spotify](#spotify) · [Own music server](#own-music-server) · [Music folders](#music-folders) ·
 [Folders](#folders) · [Editing tracks](#editing-tracks) · [Tags and covers](#tags-and-covers) · [Podcasts](#podcasts) ·
 [Addons](#addons) · [Backups](#backups) · [Updates](#updates) · [Where settings live](#where-settings-live)
 
@@ -188,6 +188,18 @@ Wavy downloads a small ffmpeg once; **Download the decoder now** gets it in adva
 `wavy-export.json` file, or **over Wi-Fi** (same network; the phone needs the PC's address and
 PIN). The phone can also act as a **PC remote**.
 
+## Listen together
+
+**PC, phone.** Listen with friends in sync, wherever they are. PC: **Listen together** at the
+bottom of the sidebar (or `Ctrl+K`). Phone: Settings → Listen together. How it works, privacy and
+running your own relay: [Listen together](listen-together.md).
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Your name** | The computer's user name (PC), the phone's model (phone) | The name others in the session see. |
+| **Own relay** | Empty (the public shiftr.io broker) | Your own MQTT-over-WebSocket broker, `wss://user:password@host:port/path`. It goes into your invites. See [Own relay](listen-together.md#own-relay). |
+| **Guests can add songs to the queue** | On | Whether guests in your session may suggest songs for your queue. |
+
 ## Spotify
 
 **PC, phone.** Spotify links work without setup (up to 100 songs from a playlist). For bigger
@@ -305,3 +317,5 @@ Field names, for editing the file by hand (Wavy must be closed):
 | | `preamp` | −20–0 (dB; applied while the equalizer is on) |
 | | `replayGain` | `track`, `album`, `auto` |
 | | `exclusive` | true / false (Windows) |
+| `together` | `name`, `relay` | text (empty = default) |
+| | `allowAdd` | true / false |

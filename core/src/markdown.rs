@@ -199,7 +199,8 @@ mod tests {
         // every link in the guides points at a guide and a heading that exist
         let docs = [("customization.md", include_str!("../../docs/customization.md")), ("customization.ru.md", include_str!("../../docs/customization.ru.md")),
                     ("shuffle.md", include_str!("../../docs/shuffle.md")), ("shuffle.ru.md", include_str!("../../docs/shuffle.ru.md")),
-                    ("addons.md", include_str!("../../docs/addons.md"))];
+                    ("addons.md", include_str!("../../docs/addons.md")),
+                    ("listen-together.md", include_str!("../../docs/listen-together.md")), ("listen-together.ru.md", include_str!("../../docs/listen-together.ru.md"))];
         let anchors = |md: &str| -> Vec<String> { parse(md).iter().filter_map(|b| if let Block::Heading(_, _, a) = b { Some(a.clone()) } else { None }).collect() };
         for (name, md) in docs {
             let blocks = parse(md);

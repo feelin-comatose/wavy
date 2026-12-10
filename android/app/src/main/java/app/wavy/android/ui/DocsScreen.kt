@@ -77,6 +77,7 @@ fun DocsScreen() {
                     listOf(
                         "customization.md" to L("Все настройки", "All settings"),
                         "shuffle.md" to L("Перемешивание", "Shuffle"),
+                        "listen-together.md" to L("Слушать вместе", "Listen together"),
                         "addons.md" to L("API аддонов (англ.)", "Addons API"),
                     ).forEach { (id, name) -> Pill(name, primary = id == page) { AppState.docs.value = id } }
                 }
