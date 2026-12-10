@@ -104,9 +104,52 @@ pub fn local(track: &Track) -> Option<Lyrics> {
     })
 }
 
-/// Find a track's lyrics: local file first, then the LRCLIB cache, then LRCLIB.
+/// Lyrics the user wrote or synced in Wavy for a song that isn't a file of their own (or whose folder
+/// can't be written): kept in the lyrics folder, ahead of LRCLIB.
+pub fn user_file(track: &Track, dir: &Path) -> std::path::PathBuf { dir.join(format!("{}.lrc", crate::sha16(track.id.as_bytes()))) }
+
+/// "[mm:ss.xx]" for LRC.
+pub fn stamp(t: f64) -> String {
+    let cs = (t.max(0.0) * 100.0).round() as u64;
+    format!("[{:02}:{:02}.{:02}]", cs / 6000, cs / 100 % 60, cs % 100)
+}
+
+/// Lines (with a time, or without one when not synced yet) → LRC text. Lines without a time follow the
+/// last timed one; if no line has a time, it's plain text.
+pub fn to_lrc(track: &Track, lines: &[(Option<f64>, String)]) -> String {
+    if lines.iter().all(|l| l.0.is_none()) { return lines.iter().map(|l| l.1.as_str()).collect::<Vec<_>>().join("\n"); }
+    let mut out = String::new();
+    if !track.artist.trim().is_empty() { out += &format!("[ar:{}]\n", track.artist.trim()); }
+    if !track.title.trim().is_empty() { out += &format!("[ti:{}]\n", track.title.trim()); }
+    let mut last = 0.0;
+    for (t, text) in lines {
+        let t = t.unwrap_or(last).max(last);
+        last = t;
+        out += &format!("{}{}\n", stamp(t), text.trim());
+    }
+    out
+}
+
+/// Saves lyrics edited in Wavy. A song file of your own gets "Song.lrc" next to it (other players read it
+/// too); anything else, or a folder that can't be written, goes to the lyrics folder. → where it went.
+pub fn save(track: &Track, lines: &[(Option<f64>, String)], dir: &Path) -> Result<std::path::PathBuf, String> {
+    let text = to_lrc(track, lines);
+    let user = user_file(track, dir);
+    if track.is_local() && !track.is_cue() {
+        if let Some(p) = track.path.as_deref() {
+            let lrc = Path::new(p).with_extension("lrc");
+            if std::fs::write(&lrc, &text).is_ok() { let _ = std::fs::remove_file(&user); return Ok(lrc); }
+        }
+    }
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    std::fs::write(&user, &text).map_err(|e| e.to_string())?;
+    Ok(user)
+}
+
+/// Find a track's lyrics: local file first, then lyrics edited in Wavy, then the LRCLIB cache, then LRCLIB.
 pub fn fetch(track: &Track, cache: &Path) -> Result<Lyrics, String> {
     if let Some(l) = local(track) { return Ok(l); }
+    if let Ok(t) = std::fs::read_to_string(user_file(track, cache)) { let l = from_text(&t); if !l.is_empty() { return Ok(l); } }
     let file = cache.join(format!("{}.json", crate::sha16(track.id.as_bytes())));
     if let Some(v) = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) { return Ok(from_json(&v)); }
     let (artist, title) = clean(track);
@@ -135,6 +178,22 @@ pub fn fetch(track: &Track, cache: &Path) -> Result<Lyrics, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn writes_lrc() {
+        let t: Track = serde_json::from_value(serde_json::json!({"id": "yt_x", "type": "youtube", "title": "Song", "artist": "Kino"})).unwrap();
+        let lines = vec![(Some(1.5), "one".to_string()), (None, "two".to_string()), (Some(65.257), "three".to_string()), (Some(3.0), "".to_string())];
+        let lrc = to_lrc(&t, &lines);
+        assert_eq!(lrc, "[ar:Kino]\n[ti:Song]\n[00:01.50]one\n[00:01.50]two\n[01:05.26]three\n[01:05.26]\n");
+        assert_eq!(parse_lrc(&lrc).iter().map(|l| l.1.as_str()).collect::<Vec<_>>(), ["one", "two", "three", ""]);
+        assert_eq!(to_lrc(&t, &[(None, "a".into()), (None, "b".into())]), "a\nb");
+        // a song that isn't a file goes to the lyrics folder, and fetch finds it there first
+        let dir = std::env::temp_dir().join(format!("wavy-lyr-{}", crate::now_ms()));
+        let at = save(&t, &lines, &dir).unwrap();
+        assert_eq!(at, user_file(&t, &dir));
+        assert_eq!(fetch(&t, &dir).unwrap().synced[2], (65.26, "three".to_string()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn local_lrc_and_tags() {

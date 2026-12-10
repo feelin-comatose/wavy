@@ -31,6 +31,7 @@ mod listen;
 mod gapless;
 mod smart;
 mod watch;
+mod lyredit;
 use theme::p as th;
 
 use eframe::egui::{self, Align, Align2, Color32, ColorImage, CornerRadius, FontId, Id, Layout, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, TextureOptions, Vec2};
@@ -199,6 +200,8 @@ enum Act {
     SmartSave(wavy_core::rules::SmartList), SmartDelete(String),
     /// rename these songs' files from their tags with a pattern (watch.rs)
     RenameFiles(Vec<String>, String),
+    /// lyrics written or synced in the editor: song, lines (lyredit.rs)
+    LyricsSave(String, Vec<(Option<f64>, String)>),
     /// headphone correction, exclusive output (hifi.rs)
     Hifi(hifi::Cmd),
     /// own background picture: choose one (dialog), remove it
@@ -358,6 +361,8 @@ struct App {
     /// radio tracks (not in the library, only in the queue)
     radio: Vec<Track>,
     show_lyrics: bool,
+    /// the lyrics editor, open for a song (lyredit.rs)
+    lyr_edit: Option<lyredit::Editor>,
     lyrics: Option<(String, Option<Result<wavy_core::lyrics::Lyrics, String>>)>,
     lyrics_line: Option<usize>,
     stats_period: u8,
@@ -525,7 +530,7 @@ impl App {
             show_video: false, fullscreen: false, video: None, video_loading: None, video_dl: None, video_error: None, upd: None, upd_checked: None, started: Instant::now(), pre_fullscreen: None, restore_window: None,
             _hotkeys: hotkeys, hk_rx, hk_keys, hk_capture: None,
             media_info: None, audio_sel: 0, sub_sel: None, watched_mark: None,
-            ff, reload_after_ff: false, exporting: false, cut_retries: None, counted: None, drag_ids: None, drop_at: None, hover_row: None, drag_queue: None, muted_vol: 0.0, focus_filter: false, quitting: false, sleep: None, radio: Vec::new(), show_lyrics: false, lyrics: None, lyrics_line: None, stats_period: 0, skips: None, auto_skipped: HashSet::new(), next_ep: None, stay_ep: None, shiki_code: String::new(), twitch: None, sr_tx, sr_rx, skip_vote: Default::default(), remote: { let (t, r) = channel(); (Default::default(), Default::default(), t, r) }, reward_bind: false, themes_busy: None, palette: None, docs_anchor: None, sound_open: false, acc: AccState::Off, google_login: None, wave_on: false, wave_busy: false, foryou: Default::default(), artist: Default::default(), hifi: Default::default(), lfm_np: None, lfm_done: None, lfm_started: 0, lfm_token: None, twitch_device: None, sr_last: Default::default(), sr_by: HashMap::new(), cache_size: None, cache_trimmed: Instant::now() - Duration::from_secs(3600), cache_counting: false, wifi: None, xfaded: None, gapless: None, gapless_skip: None, tray: None, instance: None, cjk_loaded: false, cjk_check: Instant::now() - Duration::from_secs(60), api_rx, addon_list: Vec::new(), addon_run: Default::default(), api_token, api_pushed: Instant::now(), devices: None, undo: None, watch_checked: Instant::now() - Duration::from_secs(290), releases_checked: Instant::now() - Duration::from_secs(6 * 3600 - 60), releases_busy: false, watch_busy: Default::default(), watch: Default::default(), station: None, radio_retry: None, lb_input: String::new(), lb_busy: false, spectrum: viz::Spectrum::new(32), al_input: String::new(), al_busy: false, sub_form: Default::default(), romaji: None, listen: Default::default(), bg_tex: None,
+            ff, reload_after_ff: false, exporting: false, cut_retries: None, counted: None, drag_ids: None, drop_at: None, hover_row: None, drag_queue: None, muted_vol: 0.0, focus_filter: false, quitting: false, sleep: None, radio: Vec::new(), show_lyrics: false, lyr_edit: None, lyrics: None, lyrics_line: None, stats_period: 0, skips: None, auto_skipped: HashSet::new(), next_ep: None, stay_ep: None, shiki_code: String::new(), twitch: None, sr_tx, sr_rx, skip_vote: Default::default(), remote: { let (t, r) = channel(); (Default::default(), Default::default(), t, r) }, reward_bind: false, themes_busy: None, palette: None, docs_anchor: None, sound_open: false, acc: AccState::Off, google_login: None, wave_on: false, wave_busy: false, foryou: Default::default(), artist: Default::default(), hifi: Default::default(), lfm_np: None, lfm_done: None, lfm_started: 0, lfm_token: None, twitch_device: None, sr_last: Default::default(), sr_by: HashMap::new(), cache_size: None, cache_trimmed: Instant::now() - Duration::from_secs(3600), cache_counting: false, wifi: None, xfaded: None, gapless: None, gapless_skip: None, tray: None, instance: None, cjk_loaded: false, cjk_check: Instant::now() - Duration::from_secs(60), api_rx, addon_list: Vec::new(), addon_run: Default::default(), api_token, api_pushed: Instant::now(), devices: None, undo: None, watch_checked: Instant::now() - Duration::from_secs(290), releases_checked: Instant::now() - Duration::from_secs(6 * 3600 - 60), releases_busy: false, watch_busy: Default::default(), watch: Default::default(), station: None, radio_retry: None, lb_input: String::new(), lb_busy: false, spectrum: viz::Spectrum::new(32), al_input: String::new(), al_busy: false, sub_form: Default::default(), romaji: None, listen: Default::default(), bg_tex: None,
         };
         app.fix_episode_numbers();
         if s.yt_account && !s.yt_cookies.is_empty() { app.connect_account(&cc.egui_ctx); }
@@ -1129,6 +1134,7 @@ impl App {
                 self.view = View::Smart(format!("custom:{id}"));
             }
             Act::RenameFiles(ids, pattern) => self.rename_files(&ids, &pattern, ctx),
+            Act::LyricsSave(id, lines) => self.lyrics_save(&id, lines),
             Act::SmartDelete(id) => {
                 self.store.lock().unwrap().delete_smart(&id);
                 if self.view == View::Smart(format!("custom:{id}")) { self.view = View::Library; }
@@ -4041,11 +4047,16 @@ impl App {
         let lsz = self.settings().look.lyrics_size.clamp(12.0, 28.0);
         ui.horizontal(|ui| {
             ui.label(RichText::new(l!("Текст", "Lyrics")).family(semi()).size(15.0));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| { if icon_btn(ui, "\u{E4F6}", 24.0, false).clicked() { self.show_lyrics = false; } });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if icon_btn(ui, "\u{E4F6}", 24.0, false).clicked() { self.show_lyrics = false; }
+                let editable = self.current.as_ref().is_some_and(|t| t.anime.is_none() && t.kind != "radio") && self.lyr_edit.is_none() && self.lyrics.as_ref().is_some_and(|l| l.1.is_some());
+                if editable && ui.link(RichText::new(l!("изменить", "edit")).size(12.5)).on_hover_text(l!("Написать, поправить или синхронизировать текст", "Write, fix or sync the lyrics")).clicked() { self.lyrics_edit_open(); }
+            });
         });
         ui.separator();
         if self.current.is_none() { ui.label(RichText::new(l!("Ничего не играет", "Nothing is playing")).color(th().muted)); return };
         self.ensure_lyrics(ui.ctx());
+        if self.lyrics_edit_ui(ui, acts) { return; }
         // Japanese lyrics: a "Romaji" switch, and the romaji (computed once per song)
         let show_romaji = self.settings().romaji;
         if let Some((id, Some(Ok(l)))) = &self.lyrics {
@@ -4061,6 +4072,7 @@ impl App {
             }
         }
         let romaji = if show_romaji { self.romaji.as_ref().filter(|r| self.lyrics.as_ref().is_some_and(|l| l.0 == r.0)).cloned() } else { None };
+        let mut open_editor = false;
         let Some((_, slot)) = &self.lyrics else { return };
         match slot {
             None => { ui.horizontal(|ui| { ui.spinner(); ui.label(RichText::new(l!("Ищу текст…", "Looking for lyrics…")).color(th().muted)); }); }
@@ -4069,6 +4081,8 @@ impl App {
             Some(Ok(l)) if l.is_empty() => {
                 ui.label(RichText::new(l!("Текста не нашлось", "No lyrics found")).color(th().muted));
                 ui.label(RichText::new(l!("Тексты берутся из открытой базы LRCLIB. Если у трека странное название — поправь его (правый клик → «Изменить…»).", "Lyrics come from the open LRCLIB database. If the track has a weird title, fix it (right click → “Edit…”).")).color(th().muted).size(12.0));
+                ui.add_space(8.0);
+                if self.current.as_ref().is_some_and(|t| t.kind != "radio") && pill(ui, l!("Написать текст самому", "Write the lyrics yourself"), false).on_hover_text(l!("Вставить слова и синхронизировать их с песней", "Paste the words and sync them to the song")).clicked() { open_editor = true; }
             }
             Some(Ok(l)) if l.synced.is_empty() => {
                 let text = romaji.as_ref().map(|r| r.2.clone()).unwrap_or_else(|| l.plain.clone());
@@ -4099,6 +4113,7 @@ impl App {
                 if self.audio.is_playing() { ui.ctx().request_repaint_after(Duration::from_millis(200)); }
             }
         }
+        if open_editor { self.lyrics_edit_open(); }
     }
 
     fn queue_ui(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
