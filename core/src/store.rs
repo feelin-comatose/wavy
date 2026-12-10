@@ -117,10 +117,13 @@ pub struct Hifi {
     pub replay_gain: String,
     /// Windows: WASAPI exclusive output for local music files (bit-perfect: the file's sample rate, no effects).
     pub exclusive: bool,
+    /// Parametric equalizer (headphone correction or the user's own filters) and whether it's on.
+    pub peq: Vec<crate::autoeq::Filter>,
+    pub peq_on: bool,
 }
 
 impl Default for Hifi {
-    fn default() -> Self { Hifi { headphones: String::new(), headphones_source: String::new(), preamp: 0.0, replay_gain: "track".into(), exclusive: false } }
+    fn default() -> Self { Hifi { headphones: String::new(), headphones_source: String::new(), preamp: 0.0, replay_gain: "track".into(), exclusive: false, peq: Vec::new(), peq_on: true } }
 }
 
 /// Settings → Behavior. Mirrored (partly) in android `data/Models.kt` `Behavior`.

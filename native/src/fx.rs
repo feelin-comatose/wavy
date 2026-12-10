@@ -22,10 +22,12 @@ pub struct Settings {
     pub preamp: f32,
     /// equalizer filter width (1.1; AutoEq profiles are made for 1.41)
     pub q: f32,
+    /// parametric equalizer (empty — off); runs after the 10 bands, and the preamp applies to it too
+    pub peq: Vec<wavy_core::autoeq::Filter>,
 }
 
 impl Default for Settings {
-    fn default() -> Self { Self { speed: 1.0, eq_on: false, eq: [0.0; 10], normalize: false, preamp: 0.0, q: 1.1 } }
+    fn default() -> Self { Self { speed: 1.0, eq_on: false, eq: [0.0; 10], normalize: false, preamp: 0.0, q: 1.1, peq: Vec::new() } }
 }
 
 /// Settings shared by all tracks (changed from the UI).
@@ -64,6 +66,29 @@ impl Biquad {
         let alpha = sn / (2.0 * q);
         let a0 = 1.0 + alpha / a;
         Self { b0: (1.0 + alpha * a) / a0, b1: -2.0 * cs / a0, b2: (1.0 - alpha * a) / a0, a1: -2.0 * cs / a0, a2: (1.0 - alpha / a) / a0 }
+    }
+
+    /// Low or high shelf with a Q (RBJ cookbook), as AutoEq's LSC/HSC filters.
+    fn shelf(high: bool, f: f32, q: f32, db: f32, fs: f32) -> Self {
+        let a = 10f32.powf(db / 40.0);
+        let w = 2.0 * PI * f / fs;
+        let (sn, cs) = w.sin_cos();
+        let beta = 2.0 * a.sqrt() * sn / (2.0 * q);
+        let s = if high { -1.0 } else { 1.0 }; // the high shelf mirrors the signs of the (A−1)·cos terms
+        let a0 = (a + 1.0) + s * (a - 1.0) * cs + beta;
+        Self {
+            b0: a * ((a + 1.0) - s * (a - 1.0) * cs + beta) / a0,
+            b1: s * 2.0 * a * ((a - 1.0) - s * (a + 1.0) * cs) / a0,
+            b2: a * ((a + 1.0) - s * (a - 1.0) * cs - beta) / a0,
+            a1: -s * 2.0 * ((a - 1.0) + s * (a + 1.0) * cs) / a0,
+            a2: ((a + 1.0) + s * (a - 1.0) * cs - beta) / a0,
+        }
+    }
+
+    fn of(f: &wavy_core::autoeq::Filter, fs: f32) -> Self {
+        use wavy_core::autoeq::Kind;
+        let q = f.q.clamp(0.1, 20.0);
+        match f.kind { Kind::Pk => Self::peaking(f.freq, q, f.gain, fs), Kind::Ls => Self::shelf(false, f.freq, q, f.gain, fs), Kind::Hs => Self::shelf(true, f.freq, q, f.gain, fs) }
     }
 }
 
@@ -119,6 +144,7 @@ impl<S: Source> Fx<S> {
                 .filter(|(f, db)| db.abs() > 0.05 && **f < fs * 0.45)
                 .map(|(f, db)| Biquad::peaking(*f, self.settings.q.clamp(0.3, 4.0), *db, fs)).collect()
         } else { Vec::new() };
+        self.filters.extend(self.settings.peq.iter().filter(|f| f.on && f.gain.abs() > 0.05 && f.freq < fs * 0.45).map(|f| Biquad::of(f, fs)));
         if self.filters.len() != old.len() { self.state = vec![[[0.0; 4]; MAX_CH]; self.filters.len()]; }
     }
 
@@ -130,10 +156,10 @@ impl<S: Source> Fx<S> {
         self.ch = ch.min(MAX_CH);
         self.rate = rate;
         if v != self.version || fmt_changed {
-            let eq_changed = s.eq != self.settings.eq || s.eq_on != self.settings.eq_on || s.q != self.settings.q;
+            let eq_changed = s.eq != self.settings.eq || s.eq_on != self.settings.eq_on || s.q != self.settings.q || s.peq != self.settings.peq;
             self.settings = s;
             self.version = v;
-            if eq_changed || fmt_changed || self.filters.is_empty() == self.settings.eq_on { self.rebuild(); }
+            if eq_changed || fmt_changed || self.filters.is_empty() == (self.settings.eq_on || !self.settings.peq.is_empty()) { self.rebuild(); }
         }
         let inner_left = self.inner.current_span_len().unwrap_or(usize::MAX);
         let per = SPAN * self.ch;
@@ -175,7 +201,7 @@ impl<S: Source> Fx<S> {
             self.gain += (1.0 - self.gain) * (dt / 0.3).min(1.0);
         }
         let needs_limit = self.gain > 1.0 || !self.filters.is_empty();
-        let pre = if self.settings.eq_on && self.settings.preamp < 0.0 { 10f32.powf(self.settings.preamp.max(-20.0) / 20.0) } else { 1.0 };
+        let pre = if (self.settings.eq_on || !self.settings.peq.is_empty()) && self.settings.preamp < 0.0 { 10f32.powf(self.settings.preamp.max(-20.0) / 20.0) } else { 1.0 };
         for c in 0..ch {
             let mut y = self.frame[c] * self.gain * pre;
             // soft limiting: louder than 0.9 is smoothly pressed toward 1.0 (no crackle)
@@ -286,6 +312,30 @@ mod tests {
         assert!((rms(&out[20000..]) - 0.3535).abs() < 0.01);
         // AutoEq's bands are the equalizer's bands
         assert_eq!(BANDS, wavy_core::autoeq::BANDS);
+    }
+
+    /// Parametric filters: a low shelf lifts the lows and leaves the highs, a high shelf the other way round,
+    /// a peaking filter only around its frequency; a switched-off filter does nothing; the preamp applies.
+    #[test]
+    fn parametric_filters() {
+        use wavy_core::autoeq::{Filter, Kind};
+        let level = |peq: Vec<Filter>, preamp: f32, f: f32| {
+            let sh = Shared::default();
+            sh.set(Settings { peq, preamp, ..Default::default() });
+            let out: Vec<f32> = Fx::new(tone(f, 1.0), sh, Pos::default()).collect();
+            20.0 * (rms(&out[20000..]) / 0.3535).log10()
+        };
+        let ls = vec![Filter { kind: Kind::Ls, freq: 200.0, gain: 6.0, q: 0.71, on: true }];
+        assert!((level(ls.clone(), 0.0, 40.0) - 6.0).abs() < 0.5, "{}", level(ls.clone(), 0.0, 40.0));
+        assert!(level(ls.clone(), 0.0, 8000.0).abs() < 0.3);
+        let hs = vec![Filter { kind: Kind::Hs, freq: 4000.0, gain: -6.0, q: 0.71, on: true }];
+        assert!((level(hs.clone(), 0.0, 15000.0) + 6.0).abs() < 0.5, "{}", level(hs.clone(), 0.0, 15000.0));
+        assert!(level(hs, 0.0, 100.0).abs() < 0.3);
+        let pk = vec![Filter { kind: Kind::Pk, freq: 1000.0, gain: -9.0, q: 2.0, on: true }];
+        assert!((level(pk.clone(), 0.0, 1000.0) + 9.0).abs() < 0.3);
+        assert!(level(pk, 0.0, 125.0).abs() < 0.3);
+        assert!(level(vec![Filter { on: false, gain: 9.0, ..Default::default() }], 0.0, 1000.0).abs() < 0.1);
+        assert!((level(vec![Filter { gain: 0.0, ..Default::default() }], -6.0, 1000.0) + 6.0).abs() < 0.1);
     }
 
     #[test]

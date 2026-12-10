@@ -1,8 +1,10 @@
 //! Headphone correction from the AutoEq project (github.com/jaakkopasanen/AutoEq, MIT):
 //! measured frequency responses of thousands of headphones turned into equalizer settings.
-//! Its "FixedBandEQ" profiles use exactly Wavy's 10 bands (31 Hz … 16 kHz, Q 1.41), so a profile
-//! loads straight into the equalizer. The list of headphones (results/INDEX.md, ~0.9 MB) is downloaded
+//! Its "ParametricEQ" profiles (peaking and shelf filters) load into the parametric equalizer, leaving the
+//! 10-band one free for taste; "FixedBandEQ" (exactly Wavy's 10 bands) is the fallback for models without one.
+//! The same `Filter: ON PK Fc … Gain … Q …` text is EqualizerAPO's format, used for importing and exporting. The list of headphones (results/INDEX.md, ~0.9 MB) is downloaded
 //! on first use and cached in data_dir; profiles are a few hundred bytes and fetched when picked.
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 /// Wavy's equalizer bands (the same as `native/src/fx.rs`), Hz.
@@ -26,17 +28,74 @@ pub struct Headphone {
 }
 
 impl Headphone {
-    fn profile_url(&self) -> String {
+    fn url(&self, kind: &str) -> String {
         let last = self.path.rsplit('/').next().unwrap_or_default();
-        format!("{BASE}/{}/{last}%20FixedBandEQ.txt", self.path)
+        format!("{BASE}/{}/{last}%20{kind}.txt", self.path)
     }
+    fn profile_url(&self) -> String { self.url("FixedBandEQ") }
 }
 
-/// A loaded correction: band gains in dB (clamped to the equalizer's ±12) and the preamp (≤ 0).
+/// A loaded correction: the preamp (≤ 0) and either parametric `filters` or (fallback) 10 band gains in dB.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Profile {
     pub preamp: f32,
     pub bands: [f32; 10],
+    pub filters: Vec<Filter>,
+}
+
+/// Filter shapes: peaking, low shelf, high shelf.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind { #[default] Pk, Ls, Hs }
+
+/// One filter of the parametric equalizer (`Settings.hifi.peq`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Filter {
+    pub on: bool,
+    pub kind: Kind,
+    /// centre (shelves: corner) frequency, Hz
+    pub freq: f32,
+    /// dB
+    pub gain: f32,
+    pub q: f32,
+}
+
+impl Default for Filter {
+    fn default() -> Self { Self { on: true, kind: Kind::Pk, freq: 1000.0, gain: 0.0, q: 1.0 } }
+}
+
+/// EqualizerAPO / AutoEq "ParametricEQ" text → (preamp, filters). Peaking (PK, PEQ) and shelves (LS/LSC/LSQ, HS/HSC/HSQ);
+/// shelves without a Q get 0.71. Other lines and filter types are skipped. None when there's no filter at all.
+pub fn parse_parametric(text: &str) -> Option<(f32, Vec<Filter>)> {
+    let mut preamp = 0.0;
+    let mut out = Vec::new();
+    let num_after = |words: &[&str], key: &str| words.iter().position(|w| w.eq_ignore_ascii_case(key)).and_then(|i| words.get(i + 1)).and_then(|v| v.parse::<f32>().ok());
+    for line in text.lines() {
+        let line = line.trim();
+        if let Some(v) = line.strip_prefix("Preamp:") { preamp = crate::local::parse_gain(v).unwrap_or(0.0); continue; }
+        let words: Vec<&str> = line.split_whitespace().collect();
+        if !words.first().is_some_and(|w| w.eq_ignore_ascii_case("filter") || w.to_ascii_lowercase().starts_with("filter")) { continue; }
+        let on = !words.iter().any(|w| w.eq_ignore_ascii_case("off"));
+        let kind = match words.iter().find_map(|w| match w.to_ascii_uppercase().as_str() {
+            "PK" | "PEQ" => Some(Kind::Pk), "LS" | "LSC" | "LSQ" => Some(Kind::Ls), "HS" | "HSC" | "HSQ" => Some(Kind::Hs), _ => None,
+        }) { Some(k) => k, None => continue };
+        let (Some(freq), Some(gain)) = (num_after(&words, "Fc"), num_after(&words, "Gain")) else { continue };
+        if !(freq > 0.0) { continue; }
+        let q = num_after(&words, "Q").filter(|q| *q > 0.0).unwrap_or(if kind == Kind::Pk { 1.0 } else { 0.71 });
+        out.push(Filter { on, kind, freq: freq.clamp(10.0, 24000.0), gain: gain.clamp(-24.0, 24.0), q: q.clamp(0.1, 20.0) });
+    }
+    (!out.is_empty()).then_some((preamp.clamp(-30.0, 0.0), out))
+}
+
+/// The filters as EqualizerAPO text (AutoEq's ParametricEQ format), for saving to a file.
+pub fn export_parametric(preamp: f32, filters: &[Filter]) -> String {
+    let mut s = format!("Preamp: {preamp:.1} dB\n");
+    for (i, f) in filters.iter().enumerate() {
+        let k = match f.kind { Kind::Pk => "PK", Kind::Ls => "LSC", Kind::Hs => "HSC" };
+        s += &format!("Filter {}: {} {k} Fc {:.0} Hz Gain {:.1} dB Q {:.2}\n", i + 1, if f.on { "ON" } else { "OFF" }, f.freq, f.gain, f.q);
+    }
+    s
 }
 
 /// INDEX.md lines like `- [Sennheiser HD 600](./oratory1990/over-ear/Sennheiser%20HD%20600) by oratory1990`.
@@ -56,7 +115,7 @@ pub fn parse_index(text: &str) -> Vec<Headphone> {
 /// `Preamp: -7.5 dB` and `Filter 1: ON PK Fc 31 Hz Gain 6.9 dB Q 1.41` lines → a profile.
 /// Filters go to the nearest band (on a log scale), so slightly different centre frequencies still land right.
 pub fn parse_profile(text: &str) -> Option<Profile> {
-    let mut p = Profile { preamp: 0.0, bands: [0.0; 10] };
+    let mut p = Profile { preamp: 0.0, bands: [0.0; 10], filters: Vec::new() };
     let mut any = false;
     let num_after = |words: &[&str], key: &str| words.iter().position(|w| *w == key).and_then(|i| words.get(i + 1)).and_then(|v| v.parse::<f32>().ok());
     for line in text.lines() {
@@ -94,7 +153,7 @@ pub fn search<'a>(list: &'a [Headphone], query: &str, limit: usize) -> Vec<&'a H
 fn get(url: &str) -> Result<String, String> {
     match crate::http().get(url).header("User-Agent", "wavy-player").call() {
         Ok(mut r) => r.body_mut().read_to_string().map_err(|e| e.to_string()),
-        Err(ureq::Error::StatusCode(404)) => Err(l!("для этой модели нет 10-полосного профиля", "there's no 10-band profile for this model").into()),
+        Err(ureq::Error::StatusCode(404)) => Err(l!("для этой модели нет профиля", "there's no profile for this model").into()),
         Err(e) => Err(lf!("AutoEq недоступен: {e}", "AutoEq is unavailable: {e}")),
     }
 }
@@ -124,8 +183,11 @@ pub fn index(dir: &Path) -> Result<Vec<Headphone>, String> {
     }
 }
 
-/// Download the 10-band correction for a headphone.
+/// Download the correction for a headphone: the parametric profile, or the 10-band one for models without it.
 pub fn profile(h: &Headphone) -> Result<Profile, String> {
+    if let Ok(text) = get(&h.url("ParametricEQ")) {
+        if let Some((preamp, filters)) = parse_parametric(&text) { return Ok(Profile { preamp, bands: [0.0; 10], filters }); }
+    }
     parse_profile(&get(&h.profile_url())?).ok_or_else(|| l!("профиль AutoEq не разобрался", "couldn't read the AutoEq profile").into())
 }
 
@@ -154,6 +216,26 @@ mod tests {
         assert_eq!(search(&l, "hd600 nothing", 10).len(), 0);
         assert_eq!(search(&l, "crinacle 600", 10).len(), 1);
         assert!(search(&l, "  ", 10).is_empty());
+    }
+
+    #[test]
+    fn parametric_profile() {
+        let text = "Preamp: -6.2 dB\nFilter 1: ON LSC Fc 105 Hz Gain 5.5 dB Q 0.70\nFilter 2: ON PK Fc 2532 Hz Gain -3.1 dB Q 2.06\n\
+            Filter 3: OFF PK Fc 6000 Hz Gain 2 dB Q 4\nFilter 4: ON HSC Fc 10000 Hz Gain -2.4 dB Q 0.70\nFilter 5: ON LP Fc 18000 Hz\nFilter: ON LS Fc 80 Hz Gain 3 dB\n";
+        let (pre, f) = parse_parametric(text).unwrap();
+        assert_eq!(pre, -6.2);
+        assert_eq!(f.len(), 5);
+        assert_eq!(f[0], Filter { on: true, kind: Kind::Ls, freq: 105.0, gain: 5.5, q: 0.7 });
+        assert_eq!((f[1].kind, f[1].freq, f[1].gain, f[1].q), (Kind::Pk, 2532.0, -3.1, 2.06));
+        assert!(!f[2].on);
+        assert_eq!(f[3].kind, Kind::Hs);
+        assert_eq!((f[4].kind, f[4].q), (Kind::Ls, 0.71)); // a shelf without a Q
+        // saved and read back: the same filters
+        let (pre2, f2) = parse_parametric(&export_parametric(pre, &f)).unwrap();
+        assert_eq!(pre2, pre);
+        assert_eq!(f2, f);
+        assert!(parse_parametric("Preamp: -3 dB\n").is_none());
+        assert!(Headphone { name: "X".into(), source: "Y".into(), path: "oratory1990/over-ear/X%201".into() }.url("ParametricEQ").ends_with("/X%201/X%201%20ParametricEQ.txt"));
     }
 
     #[test]

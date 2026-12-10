@@ -1783,8 +1783,10 @@ impl App {
             } else { ctx.request_repaint_after(at - Instant::now()); }
         }
         let st = self.settings();
-        let q = if st.hifi.headphones.is_empty() { fx::Settings::default().q } else { wavy_core::autoeq::Q };
-        self.audio.fx.set(fx::Settings { speed: st.speed, eq_on: st.eq_on, eq: st.eq, normalize: st.normalize, preamp: st.hifi.preamp, q });
+        // a correction loaded into the 10 bands (before the parametric equalizer existed) needs AutoEq's filter width
+        let q = if st.hifi.headphones.is_empty() || !st.hifi.peq.is_empty() { fx::Settings::default().q } else { wavy_core::autoeq::Q };
+        let peq = if st.hifi.peq_on { st.hifi.peq.clone() } else { Vec::new() };
+        self.audio.fx.set(fx::Settings { speed: st.speed, eq_on: st.eq_on, eq: st.eq, normalize: st.normalize, preamp: st.hifi.preamp, q, peq });
         if self.audio.tick() { ctx.request_repaint_after(Duration::from_millis(40)); }
         // sleep timer
         if let Some(Sleep::At(t)) = self.sleep {
@@ -5130,7 +5132,9 @@ impl App {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.menu_button(l!("Пресеты", "Presets"), |ui| {
                     for (name, eq) in fx::PRESETS {
-                        if ui.button(wavy_core::i18n::tr(name)).clicked() { acts.push(Act::Settings(json!({"eq": eq, "eqOn": true, "hifi": {"headphones": "", "headphonesSource": "", "preamp": 0.0}}))); ui.close(); }
+                        // a 10-band headphone correction lives in these bands, so a preset replaces it; a parametric one stays
+                        let patch = if s.hifi.peq.is_empty() { json!({"eq": eq, "eqOn": true, "hifi": {"headphones": "", "headphonesSource": "", "preamp": 0.0}}) } else { json!({"eq": eq, "eqOn": true}) };
+                        if ui.button(wavy_core::i18n::tr(name)).clicked() { acts.push(Act::Settings(patch)); ui.close(); }
                     }
                 });
             });
@@ -5154,6 +5158,7 @@ impl App {
                 if changed { acts.push(Act::Settings(json!({"eq": eq}))); }
             });
         });
+        self.parametric_ui(ui, s, acts);
         self.headphones_ui(ui, s, acts);
     }
 

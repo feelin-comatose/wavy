@@ -31,6 +31,9 @@ pub enum Cmd {
     /// measure the loudness of songs without ReplayGain tags; stop that
     Measure,
     StopMeasure,
+    /// parametric equalizer: load filters from an EqualizerAPO/AutoEq text file, save them to one
+    ImportPeq,
+    ExportPeq,
 }
 
 pub enum Msg {
@@ -75,6 +78,28 @@ impl App {
                 }).ok();
             }
             Cmd::StopMeasure => self.hifi.stop.store(true, std::sync::atomic::Ordering::Relaxed),
+            Cmd::ImportPeq => {
+                let Some(path) = rfd::FileDialog::new().set_title(l!("Фильтры эквалайзера", "Equalizer filters")).add_filter("EqualizerAPO / AutoEq", &["txt"]).pick_file() else { return };
+                let text = std::fs::read(&path).map(|b| wavy_core::cue::decode(&b)).unwrap_or_default();
+                match autoeq::parse_parametric(&text) {
+                    Some((preamp, filters)) => {
+                        let n = filters.len();
+                        // your own filters replace a downloaded correction
+                        self.apply(Act::Settings(json!({"hifi": {"peq": filters, "peqOn": true, "preamp": preamp, "headphones": "", "headphonesSource": ""}})), ctx);
+                        self.toast(lf!("Загружено фильтров: {n}", "Filters loaded: {n}"), false);
+                    }
+                    None => self.toast(l!("В файле нет фильтров (нужен формат EqualizerAPO: «Filter 1: ON PK Fc 100 Hz Gain 3 dB Q 1.0»)", "No filters in the file (it needs EqualizerAPO's format: “Filter 1: ON PK Fc 100 Hz Gain 3 dB Q 1.0”)"), true),
+                }
+            }
+            Cmd::ExportPeq => {
+                let s = self.settings();
+                let name = if s.hifi.headphones.is_empty() { "Wavy ParametricEQ.txt".to_string() } else { format!("{} ParametricEQ.txt", s.hifi.headphones) };
+                let Some(path) = rfd::FileDialog::new().set_file_name(name).add_filter("EqualizerAPO / AutoEq", &["txt"]).save_file() else { return };
+                match std::fs::write(&path, autoeq::export_parametric(s.hifi.preamp, &s.hifi.peq)) {
+                    Ok(()) => self.toast(lf!("Сохранено: {}", "Saved: {}", path.display()), false),
+                    Err(e) => self.toast(lf!("Не сохранилось: {e}", "Couldn't save: {e}"), true),
+                }
+            }
             Cmd::Reload => {
                 let (pos, playing) = (self.audio.position(), self.audio.is_playing());
                 if let Some(t) = self.current.clone().filter(|t| t.is_local() && !t.video) {
@@ -101,9 +126,15 @@ impl App {
             Msg::Profile(h, r) => {
                 self.hifi.picking = None;
                 match r {
+                    // parametric: into its own equalizer, the 10 bands stay yours; 10-band fallback: into the bands
+                    Ok(p) if !p.filters.is_empty() => {
+                        self.store.lock().unwrap().patch_settings(&json!({"hifi": {"headphones": h.name, "headphonesSource": h.source, "preamp": p.preamp, "peq": p.filters, "peqOn": true}}));
+                        self.hifi.query.clear();
+                        self.toast(lf!("Коррекция для {} загружена в параметрический эквалайзер", "Correction for {} loaded into the parametric equalizer", h.name), false);
+                    }
                     Ok(p) => {
                         self.store.lock().unwrap().patch_settings(&json!({"eq": p.bands, "eqOn": true,
-                            "hifi": {"headphones": h.name, "headphonesSource": h.source, "preamp": p.preamp}}));
+                            "hifi": {"headphones": h.name, "headphonesSource": h.source, "preamp": p.preamp, "peq": []}}));
                         self.hifi.query.clear();
                         self.toast(lf!("Коррекция для {} загружена в эквалайзер", "Correction for {} loaded into the equalizer", h.name), false);
                     }
@@ -182,6 +213,62 @@ impl App {
         });
     }
 
+    /// Parametric equalizer: peaking and shelf filters with any frequency, gain and Q (a headphone correction from
+    /// AutoEq lands here, or the user's own filters, typed in or imported from EqualizerAPO text).
+    pub(crate) fn parametric_ui(&mut self, ui: &mut egui::Ui, s: &wavy_core::store::Settings, acts: &mut Vec<Act>) {
+        use autoeq::{Filter, Kind};
+        ui.add_space(4.0);
+        let mut peq = s.hifi.peq.clone();
+        let mut changed = false;
+        ui.horizontal(|ui| {
+            let mut on = s.hifi.peq_on;
+            if ui.checkbox(&mut on, RichText::new(l!("Параметрический эквалайзер", "Parametric equalizer")).family(semi())).changed() { acts.push(Act::Settings(json!({"hifi": {"peqOn": on}}))); }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if !peq.is_empty() && ui.small_button(l!("Сохранить…", "Save…")).on_hover_text(l!("В текстовый файл EqualizerAPO / AutoEq", "To an EqualizerAPO / AutoEq text file")).clicked() { acts.push(Act::Hifi(Cmd::ExportPeq)); }
+                if ui.small_button(l!("Загрузить…", "Import…")).on_hover_text(l!("Фильтры из текстового файла EqualizerAPO или AutoEq (ParametricEQ.txt)", "Filters from an EqualizerAPO or AutoEq text file (ParametricEQ.txt)")).clicked() { acts.push(Act::Hifi(Cmd::ImportPeq)); }
+            });
+        });
+        ui.add_enabled_ui(s.hifi.peq_on, |ui| {
+            if !peq.is_empty() {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(l!("Предусилитель", "Preamp")).color(th().muted));
+                    let mut pre = s.hifi.preamp;
+                    if ui.add(egui::DragValue::new(&mut pre).range(-30.0..=0.0).speed(0.1).suffix(l!(" дБ", " dB")).fixed_decimals(1)).changed() { acts.push(Act::Settings(json!({"hifi": {"preamp": pre}}))); }
+                });
+                let mut remove = None;
+                egui::CollapsingHeader::new(RichText::new(lf!("Фильтры: {}", "Filters: {}", peq.len())).color(th().muted)).id_salt("peq-filters").default_open(peq.len() <= 4).show(ui, |ui| {
+                    egui::Grid::new("peq-grid").spacing([4.0, 4.0]).show(ui, |ui| {
+                    for (i, f) in peq.iter_mut().enumerate() {
+                        {
+                            changed |= ui.checkbox(&mut f.on, "").changed();
+                            let (k, hint) = match f.kind {
+                                Kind::Pk => ("PK", l!("Пик: поднимает или опускает полосу вокруг частоты. Нажми, чтобы сменить тип", "Peak: lifts or cuts a band around the frequency. Click to change the type")),
+                                Kind::Ls => ("LS", l!("Полка снизу: всё ниже частоты. Нажми, чтобы сменить тип", "Low shelf: everything below the frequency. Click to change the type")),
+                                Kind::Hs => ("HS", l!("Полка сверху: всё выше частоты. Нажми, чтобы сменить тип", "High shelf: everything above the frequency. Click to change the type")),
+                            };
+                            if ui.small_button(k).on_hover_text(hint).clicked() { f.kind = match f.kind { Kind::Pk => Kind::Ls, Kind::Ls => Kind::Hs, Kind::Hs => Kind::Pk }; changed = true; }
+                            let step = (f.freq * 0.005) as f64;
+                            changed |= ui.add(egui::DragValue::new(&mut f.freq).range(20.0..=20000.0).speed(step).suffix(l!(" Гц", " Hz")).fixed_decimals(0)).changed();
+                            changed |= ui.add(egui::DragValue::new(&mut f.gain).range(-24.0..=24.0).speed(0.1).suffix(l!(" дБ", " dB")).fixed_decimals(1)).changed();
+                            changed |= ui.add(egui::DragValue::new(&mut f.q).range(0.1..=20.0).speed(0.01).prefix("Q ").fixed_decimals(2)).changed();
+                            if ui.small_button("×").on_hover_text(l!("Убрать фильтр", "Remove the filter")).clicked() { remove = Some(i); }
+                        }
+                        ui.end_row();
+                    }
+                    });
+                });
+                if let Some(i) = remove { peq.remove(i); changed = true; }
+            }
+            ui.horizontal(|ui| {
+                if ui.small_button(l!("+ Фильтр", "+ Filter")).clicked() { peq.push(Filter::default()); changed = true; }
+                if !peq.is_empty() && ui.small_button(l!("Очистить", "Clear")).clicked() {
+                    acts.push(Act::Settings(json!({"hifi": {"peq": [], "preamp": 0.0, "headphones": "", "headphonesSource": ""}})));
+                }
+            });
+        });
+        if changed { acts.push(Act::Settings(json!({"hifi": {"peq": peq}}))); }
+    }
+
     /// Under the equalizer: headphone correction from AutoEq.
     pub(crate) fn headphones_ui(&mut self, ui: &mut egui::Ui, s: &wavy_core::store::Settings, acts: &mut Vec<Act>) {
         ui.add_space(4.0);
@@ -190,12 +277,15 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(&s.hifi.headphones).color(th().accent)).on_hover_text(lf!("Замеры: {}", "Measured by: {}", s.hifi.headphones_source));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button(l!("Выключить", "Turn off")).on_hover_text(l!("Убрать коррекцию: эквалайзер ровный и выключен", "Remove the correction: the equalizer goes flat and off")).clicked() {
-                        acts.push(Act::Settings(json!({"eq": ([0.0f32; 10]), "eqOn": false, "hifi": {"headphones": "", "headphonesSource": "", "preamp": 0.0}})));
+                    if ui.button(l!("Выключить", "Turn off")).on_hover_text(l!("Убрать коррекцию", "Remove the correction")).clicked() {
+                        // a parametric correction leaves the 10 bands alone; an old 10-band one is reset with them
+                        if s.hifi.peq.is_empty() { acts.push(Act::Settings(json!({"eq": ([0.0f32; 10]), "eqOn": false, "hifi": {"headphones": "", "headphonesSource": "", "preamp": 0.0}}))); }
+                        else { acts.push(Act::Settings(json!({"hifi": {"headphones": "", "headphonesSource": "", "preamp": 0.0, "peq": []}}))); }
                     }
                 });
             });
-            let note = if s.eq_on { lf!("Предусилитель {:.1} дБ, чтобы не было перегруза", "Preamp {:.1} dB, so nothing clips", s.hifi.preamp) }
+            let on = if s.hifi.peq.is_empty() { s.eq_on } else { s.hifi.peq_on };
+            let note = if on { lf!("Предусилитель {:.1} дБ, чтобы не было перегруза", "Preamp {:.1} dB, so nothing clips", s.hifi.preamp) }
                 else { l!("Эквалайзер выключен — коррекция не работает", "The equalizer is off — the correction isn't applied").into() };
             ui.label(RichText::new(note).color(th().muted).size(11.5));
         }
