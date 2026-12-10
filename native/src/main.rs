@@ -22,6 +22,9 @@ mod albums;
 mod prefs;
 mod docs;
 mod artist;
+mod folders;
+mod podcasts;
+mod tagfix;
 use theme::p as th;
 
 use eframe::egui::{self, Align, Align2, Color32, ColorImage, CornerRadius, FontId, Id, Layout, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, TextureOptions, Vec2};
@@ -50,7 +53,9 @@ fn openings() -> &'static str { l!("Опенинги", "Openings") }
 enum Sleep { At(Instant), EndOfTrack }
 
 #[derive(Clone, PartialEq)]
-enum View { Library, Albums, Album(String), Artists, /** "UC…" channel id or "?Name" (artist.rs) */ Artist(String), Liked, Stats, Playlist(String), Search, ForYou, Anime, AnimeTitle(String), Smart(String), Docs(String) }
+enum View { Library, Albums, Album(String), Artists, /** "UC…" channel id or "?Name" (artist.rs) */ Artist(String), Liked, Stats, Playlist(String), Search, ForYou, Anime, AnimeTitle(String), Smart(String), Docs(String),
+    /// local files by folder ("" — the top); podcasts; one podcast (id)
+    Folder(String), Podcasts, Podcast(String) }
 
 #[derive(Clone)]
 enum ShazamState { Listening, Found(Found), NotFound, Error(String), Adding }
@@ -59,6 +64,8 @@ enum ShazamState { Listening, Found(Found), NotFound, Error(String), Adding }
 enum UpdState { Checking, Downloading(u32), Ready(u32), UpToDate, Error(String) }
 
 enum Bg {
+    /// podcasts (podcasts.rs) and MusicBrainz tags/covers (tagfix.rs)
+    Pod(podcasts::PodMsg), Tag(tagfix::TagMsg),
     /// background picture decoded (None — no picture or it failed to load)
     Background(Option<ColorImage>),
     /// own music server: signed in (or not); its playlists and albums for the import dialog
@@ -135,6 +142,8 @@ enum Bg {
 }
 
 enum Modal {
+    /// MusicBrainz proposals to accept or skip; editing several tracks at once (tagfix.rs)
+    TagFix(tagfix::Review), EditMany(tagfix::Multi),
     /// own music server: its playlists and newest albums (None — loading), and what's being imported
     Subsonic { lists: Option<Result<(Vec<wavy_core::subsonic::Item>, Vec<wavy_core::subsonic::Item>), String>>, busy: Option<String> },
     ImportUrl { url: String, into: bool, busy: bool, err: Option<String> },
@@ -170,6 +179,8 @@ enum PickTarget {
 }
 
 enum Act {
+    /// podcasts (podcasts.rs); tags, covers and editing many tracks (tagfix.rs)
+    Pod(podcasts::PodAct), Tag(tagfix::TagAct),
     /// own background picture: choose one (dialog), remove it
     BackgroundPick, BackgroundClear,
     Play(Vec<String>, usize, bool),
@@ -226,6 +237,8 @@ enum Act {
 
 struct App {
     store: Arc<Mutex<Store>>,
+    pods: podcasts::Pods,
+    tagfix: tagfix::TagState,
     yt: Arc<YouTube>,
     discord: Discord,
     discord_status: DiscordStatus,
@@ -463,6 +476,7 @@ impl App {
         audio.ffmpeg = ff.path();
         if let Some(e) = &audio.error { wavy_core::log(e); toast = Some((e.clone(), true, Instant::now())); }
         let mut app = Self {
+            pods: Default::default(), tagfix: Default::default(),
             overlay_open: false,
             overlay_init: s.overlay_window.bounds.unwrap_or([24.0, 24.0, 440.0, 124.0]),
             store: Arc::new(Mutex::new(store)),
@@ -492,7 +506,7 @@ impl App {
         }
         app.view = match s.look.start_view.as_str() {
             "albums" => View::Albums, "artists" => View::Artists, "liked" => View::Liked, "recap" => View::Stats, "search" => View::Search,
-            "foryou" => View::ForYou, "anime" => View::Anime, _ => View::Library,
+            "foryou" => View::ForYou, "anime" => View::Anime, "folders" => View::Folder(String::new()), "podcasts" => View::Podcasts, _ => View::Library,
         };
         app.restore_session(&ctx);
         app.load_background(&ctx);
@@ -544,13 +558,14 @@ impl App {
         let pos = self.resume.as_ref().map(|r| r.1).unwrap_or_else(|| self.audio.position());
         let v = json!({ "queue": self.queue, "qi": self.qi, "position": pos });
         let _ = std::fs::write(Self::session_file(), v.to_string());
+        self.pod_save();
         if let Some(t) = self.current.as_ref().filter(|t| t.anime.is_some()) { self.store.lock().unwrap().set_progress(&t.id, pos); }
     }
 
     fn restore_session(&mut self, ctx: &egui::Context) {
         let Some(v) = std::fs::read_to_string(Self::session_file()).ok().and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()) else { return };
         let queue: Vec<String> = serde_json::from_value(v["queue"].clone()).unwrap_or_default();
-        let queue: Vec<String> = { let s = self.store.lock().unwrap(); queue.into_iter().filter(|id| s.lib.tracks.contains_key(id)).collect() };
+        let queue: Vec<String> = { let s = self.store.lock().unwrap(); queue.into_iter().filter(|id| s.lib.tracks.contains_key(id) || s.episode(id).is_some()).collect() };
         if queue.is_empty() { return; }
         let mode = self.settings().behavior.resume_on_start;
         if mode == "off" { return; }
@@ -567,7 +582,8 @@ impl App {
 
     fn settings(&self) -> wavy_core::store::Settings { self.store.lock().unwrap().lib.settings.clone() }
     fn track(&self, id: &str) -> Option<Track> {
-        self.store.lock().unwrap().lib.tracks.get(id).cloned().or_else(|| self.results.iter().chain(self.radio.iter()).find(|t| t.id == id).cloned())
+        let s = self.store.lock().unwrap();
+        s.lib.tracks.get(id).cloned().or_else(|| s.episode_track(id)).or_else(|| self.results.iter().chain(self.radio.iter()).find(|t| t.id == id).cloned())
     }
     /// Connect the YouTube Music account with cookies from settings (in the background).
     fn connect_account(&mut self, ctx: &egui::Context) {
@@ -582,13 +598,14 @@ impl App {
     }
 
     fn list_ids(&self) -> Vec<String> {
+        if let View::Folder(d) = &self.view { return self.folder_ids(d); }
         let s = self.store.lock().unwrap();
         let ids = match &self.view {
             View::Library => s.library_ids(),
             View::Liked => s.lib.liked.iter().filter(|t| s.lib.tracks.contains_key(*t)).cloned().collect(),
             View::Playlist(id) => s.lib.playlists.iter().find(|p| &p.id == id).map(|p| p.track_ids.iter().filter(|t| s.lib.tracks.contains_key(*t)).cloned().collect()).unwrap_or_default(),
             View::Search => return self.results.iter().map(|t| t.id.clone()).collect(),
-            View::Anime | View::AnimeTitle(_) | View::Stats | View::ForYou | View::Albums | View::Docs(_) | View::Artists | View::Artist(_) => return vec![],
+            View::Anime | View::AnimeTitle(_) | View::Stats | View::ForYou | View::Albums | View::Docs(_) | View::Artists | View::Artist(_) | View::Folder(_) | View::Podcasts | View::Podcast(_) => return vec![],
             // album order (track numbers), only filtered
             View::Album(key) => {
                 let q = self.filter.trim().to_lowercase();
@@ -653,6 +670,7 @@ impl App {
         let Some(t) = self.track(&id) else { return };
         // starting a track anew is a new play (while resuming after a drop is the same one)
         if self.resume.as_ref().map(|r| &r.0) != Some(&id) { self.counted = None; self.lfm_np = None; self.lfm_done = None; }
+        self.pod_before_load(&t);
         self.token += 1;
         let token = self.token;
         self.current = Some(t.clone());
@@ -904,6 +922,8 @@ impl App {
 
     fn apply(&mut self, a: Act, ctx: &egui::Context) {
         match a {
+            Act::Pod(a) => self.pod_apply(a, ctx),
+            Act::Tag(a) => self.tag_apply(a, ctx),
             Act::Play(ids, i, sh) => { self.wave_on = false; self.play_list(ids, i, sh, ctx) }
             Act::TogglePlay => {
                 if self.current.is_none() { let ids = self.list_ids(); self.play_list(ids, 0, false, ctx); }
@@ -1746,6 +1766,8 @@ impl App {
         }
         while let Ok(m) = self.rx.try_recv() {
             match m {
+                Bg::Pod(m) => self.pod_msg(m),
+                Bg::Tag(m) => self.tag_msg(m),
                 Bg::Status(s) => self.toast(s, false),
                 Bg::Background(img) => {
                     // the picture may have been removed while it was decoding
@@ -2019,6 +2041,7 @@ impl App {
                 }
             }
         }
+        self.podcast_tick(ctx); // before the "track ended" handling below: it marks a finished episode played
         if std::mem::take(&mut self.pending_next) { self.next(true, ctx); }
         if self.audio.finished() && !self.loading {
             if self.recover_cut(ctx) {}
@@ -2032,7 +2055,8 @@ impl App {
         let state = (self.current.as_ref().map(|t| t.id.clone()), self.audio.is_playing());
         if state != self.last_pushed && !self.loading { self.push_state(); }
         self.sync_clock();
-        if let Some(t) = self.current.as_ref().filter(|t| t.anime.is_none() && self.counted.as_deref() != Some(t.id.as_str())) {
+        // podcast episodes don't count toward music (plays, history, Recap, smart playlists, "For you")
+        if let Some(t) = self.current.as_ref().filter(|t| t.anime.is_none() && t.kind != "podcast" && self.counted.as_deref() != Some(t.id.as_str())) {
             if self.audio.is_playing() && self.audio.position() > (self.settings().behavior.count_play_after.clamp(5.0, 240.0) as f64) { let id = t.id.clone(); self.store.lock().unwrap().count_play(&id); self.counted = Some(id); }
         }
         self.lastfm_tick();
@@ -2058,7 +2082,7 @@ impl App {
                 "toggle" => Act::TogglePlay, "next" => Act::Next, "prev" => Act::Prev,
                 "volUp" => { self.apply(Act::Volume((vol + 0.05).min(1.0)), ctx); Act::SaveVolume }
                 "volDown" => { self.apply(Act::Volume((vol - 0.05).max(0.0)), ctx); Act::SaveVolume }
-                "like" => match self.current.as_ref() { Some(t) => { let on = self.store.lock().unwrap().is_liked(&t.id); Act::Like(vec![t.id.clone()], !on) } None => continue },
+                "like" => match self.current.as_ref().filter(|t| t.kind != "podcast") { Some(t) => { let on = self.store.lock().unwrap().is_liked(&t.id); Act::Like(vec![t.id.clone()], !on) } None => continue },
                 "skip" => {
                     let pos = self.audio.position();
                     let to = self.skips.as_ref().and_then(|s| s.1.iter().find(|k| pos >= k.start - 0.5 && pos < k.end - 2.0).map(|k| k.end)).unwrap_or(pos + 85.0);
@@ -2351,7 +2375,7 @@ impl App {
                 acts.push(Act::SaveVolume);
             }
             if i.key_pressed(egui::Key::L) {
-                if let Some(t) = self.current.as_ref().filter(|t| t.anime.is_none()) { let on = self.store.lock().unwrap().is_liked(&t.id); acts.push(Act::Like(vec![t.id.clone()], !on)); }
+                if let Some(t) = self.current.as_ref().filter(|t| t.anime.is_none() && t.kind != "podcast") { let on = self.store.lock().unwrap().is_liked(&t.id); acts.push(Act::Like(vec![t.id.clone()], !on)); }
             }
             if i.key_pressed(egui::Key::P) && self.show_video { acts.push(Act::Screenshot); }
             if i.key_pressed(egui::Key::Q) { self.show_queue = !self.show_queue; if self.show_queue { self.show_lyrics = false; } }
@@ -2378,6 +2402,7 @@ impl App {
         if nav(ui, l!("\u{E340}  Библиотека", "\u{E340}  Library"), self.view == View::Library, None).clicked() { acts.push(Act::View(View::Library)); }
         if !look.hidden("albums") && nav(ui, l!("\u{ECAC}  Альбомы", "\u{ECAC}  Albums"), matches!(self.view, View::Albums | View::Album(_)), None).clicked() { acts.push(Act::View(View::Albums)); }
         if !look.hidden("artists") && nav(ui, l!("\u{E4C2}  Исполнители", "\u{E4C2}  Artists"), matches!(self.view, View::Artists | View::Artist(_)), None).on_hover_text(l!("Подписки и исполнители твоей библиотеки", "Artists you follow and the artists in your library")).clicked() { acts.push(Act::View(View::Artists)); }
+        if !look.hidden("folders") && nav(ui, l!("\u{E260}  Папки", "\u{E260}  Folders"), matches!(self.view, View::Folder(_)), None).on_hover_text(l!("Свои файлы по папкам на диске", "Your own files by their folders on disk")).clicked() { acts.push(Act::View(View::Folder(String::new()))); }
         let n_liked = { let s = self.store.lock().unwrap(); s.lib.liked.iter().filter(|t| s.lib.tracks.contains_key(*t)).count() };
         if !look.hidden("liked") && nav(ui, l!("\u{E2A8}  Любимое", "\u{E2A8}  Liked"), self.view == View::Liked, (n_liked > 0).then_some(n_liked)).clicked() { acts.push(Act::View(View::Liked)); }
         if !look.hidden("recap") && nav(ui, l!("\u{E150}  Итоги", "\u{E150}  Recap"), self.view == View::Stats, None).clicked() { acts.push(Act::View(View::Stats)); }
@@ -2385,6 +2410,8 @@ impl App {
         if !look.hidden("foryou") && nav(ui, l!("\u{E6A2}  Для тебя", "\u{E6A2}  For you"), self.view == View::ForYou, None).on_hover_text(l!("Рекомендации: похожее на то, что ты слушаешь, новинки и чарты", "Recommendations: similar to what you listen to, new releases and charts")).clicked() { acts.push(Act::View(View::ForYou)); }
         let n_anime = self.store.lock().unwrap().lib.anime.len();
         if !look.hidden("anime") && nav(ui, l!("\u{E754}  Аниме", "\u{E754}  Anime"), matches!(self.view, View::Anime | View::AnimeTitle(_)), (n_anime > 0).then_some(n_anime)).clicked() { acts.push(Act::View(View::Anime)); }
+        let n_new = self.pod_new_count();
+        if !look.hidden("podcasts") && nav(ui, l!("\u{E326}  Подкасты", "\u{E326}  Podcasts"), matches!(self.view, View::Podcasts | View::Podcast(_)), (n_new > 0).then_some(n_new)).on_hover_text(l!("Подписки на подкасты; число — новые эпизоды", "Podcast subscriptions; the number is new episodes")).clicked() { acts.push(Act::View(View::Podcasts)); }
         if self.acc == AccState::On {
             let label = if self.wave_busy { l!("\u{E802}  Моя волна…", "\u{E802}  My wave…") } else { l!("\u{E802}  Моя волна", "\u{E802}  My wave") };
             if nav(ui, label, self.wave_on, None).on_hover_text(l!("Бесконечное радио YouTube Music по твоим лайкам и истории", "Endless YouTube Music radio from your likes and history")).clicked() { acts.push(Act::Wave(false)); }
@@ -2460,6 +2487,7 @@ impl App {
                 View::Anime | View::AnimeTitle(_) => (l!("АНИМЕ", "ANIME"), l!("Аниме", "Anime").to_string(), None),
                 View::Docs(_) => ("WAVY", l!("Справка", "Help").to_string(), None),
                 View::Artists | View::Artist(_) => (l!("ИСПОЛНИТЕЛЬ", "ARTIST"), String::new(), None),
+                View::Folder(_) | View::Podcasts | View::Podcast(_) => ("", String::new(), None), // own pages (folders.rs, podcasts.rs)
                 View::Playlist(id) => {
                     let p = s.lib.playlists.iter().find(|p| &p.id == id).cloned();
                     (if p.as_ref().is_some_and(|p| p.is_remote()) { l!("ПЛЕЙЛИСТ · ИМПОРТ", "PLAYLIST · IMPORT") } else { l!("ПЛЕЙЛИСТ", "PLAYLIST") }, p.as_ref().map(|p| p.name.clone()).unwrap_or_default(), p)
@@ -2524,6 +2552,8 @@ impl App {
                         let groups = self.store.lock().unwrap().duplicates();
                         if groups.is_empty() { self.toast(l!("Дублей нет — всё чисто", "No duplicates — all clean"), false); } else { acts.push(Act::Modal(Modal::Dupes { groups })); }
                     }
+                    if self.view == View::Library && self.store.lock().unwrap().lib.tracks.values().any(|t| t.is_local() && t.anime.is_none() && !t.video && t.cover.is_none())
+                        && pill(ui, l!("\u{E2CA}  Обложки", "\u{E2CA}  Covers"), false).on_hover_text(l!("Найти недостающие обложки своих файлов на MusicBrainz", "Find missing covers of your own files on MusicBrainz")).clicked() { acts.push(Act::Tag(tagfix::TagAct::MissingCovers)); }
                     if let Some(p) = &pl {
                         if p.is_remote() && pill(ui, l!("\u{E094}  Синхронизировать", "\u{E094}  Sync"), false).clicked() { acts.push(Act::Sync(p.id.clone())); }
                         if !ids.is_empty() && pill(ui, l!("\u{E20C}  Скачать MP3", "\u{E20C}  Download MP3"), false).on_hover_text(l!("Сохранить весь плейлист в MP3 в одну папку", "Save the whole playlist as MP3 into one folder")).clicked() { acts.push(Act::Export(ids.to_vec(), Some(p.name.clone()))); }
@@ -2555,6 +2585,9 @@ impl App {
             View::Docs(p) => return self.docs_page(ui, &p, acts),
             View::Artists => return self.artists_page(ui, acts),
             View::Artist(_) => return self.artist_page(ui, acts),
+            View::Folder(d) => return self.folders_page(ui, &d, acts),
+            View::Podcasts => return self.podcasts_page(ui, acts),
+            View::Podcast(id) => return self.podcast_page(ui, &id, acts),
             _ => {}
         }
         let ids = self.list_ids();
@@ -3369,6 +3402,9 @@ impl App {
         add("\u{E150}", l!("Итоги", "Recap"), "", "stats статистика топ", Cmd::Act(Act::View(View::Stats)));
         add("\u{E6A2}", l!("Для тебя", "For you"), "", "for you рекомендации recommendations новинки чарты charts", Cmd::Act(Act::View(View::ForYou)));
         add("\u{E754}", l!("Аниме", "Anime"), "", "anime серии", Cmd::Act(Act::View(View::Anime)));
+        add("\u{E260}", l!("Папки", "Folders"), "", "folders папки диск files файлы", Cmd::Act(Act::View(View::Folder(String::new()))));
+        add("\u{E326}", l!("Подкасты", "Podcasts"), "", "podcasts подкасты rss эпизоды episodes", Cmd::Act(Act::View(View::Podcasts)));
+        add("\u{E2CA}", l!("Найти недостающие обложки", "Find missing covers"), "", "covers обложки musicbrainz art", Cmd::Act(Act::Tag(tagfix::TagAct::MissingCovers)));
         add("\u{EA20}", l!("Добавить файлы", "Add files"), "", "import импорт музыка", Cmd::Act(Act::ImportFiles));
         add("\u{E256}", l!("Добавить папку", "Add a folder"), "", "import импорт folder", Cmd::Act(Act::ImportFolder));
         add("\u{E2E2}", l!("Импорт по ссылке", "Import by link"), "Ctrl+V", "youtube spotify url link плейлист", Cmd::Act(Act::Modal(Modal::ImportUrl { url: String::new(), into: false, busy: false, err: None })));
@@ -3469,7 +3505,7 @@ impl App {
         let st = self.settings();
         let (acc, lb) = (st.lastfm, st.listenbrainz);
         if !(acc.ready() || lb.ready()) || !self.audio.is_playing() { return; }
-        let Some(t) = self.current.clone().filter(|t| t.anime.is_none()) else { return };
+        let Some(t) = self.current.clone().filter(|t| t.anime.is_none() && t.kind != "podcast") else { return }; // no scrobbling of podcasts
         let pos = self.audio.position();
         let dur = if self.audio.duration > 0.0 { self.audio.duration } else { t.duration };
         let send = |acc: wavy_core::lastfm::Account, t: Track, dur: f64, scrobble: Option<u64>| {
@@ -4181,6 +4217,8 @@ impl App {
                         });
                     });
                 }
+                Modal::TagFix(r) => self.tagfix_modal(ui, r, acts, &mut close),
+                Modal::EditMany(m) => self.edit_many_modal(ui, m, acts, &mut close),
                 Modal::Dupes { groups } => {
                     let n: usize = groups.iter().map(|g| g.len() - 1).sum();
                     ui.label(RichText::new(lf!("Дубли: {n}", "Duplicates: {n}")).size(20.0).family(bold()));
@@ -4898,6 +4936,10 @@ impl App {
                                 if ui.add_enabled(!busy, pill_btn(if busy { l!("Проверяю…", "Checking…") } else { l!("Проверить сейчас", "Check now") }, false)).clicked() { acts.push(Act::WatchScan); }
                             }
                         });
+                        section(ui, l!("\u{E326}  Подкасты", "\u{E326}  Podcasts"));
+                        self.podcast_settings_ui(ui, &s, acts);
+                        section(ui, l!("\u{E6B6}  Теги и обложки", "\u{E6B6}  Tags and covers"));
+                        self.tagfix_settings_ui(ui, &s, acts);
                         section(ui, l!("Аддоны", "Addons"));
                         ui.label(RichText::new(l!("Аддоны — отдельные программы, которые управляют Wavy через локальный API: кладёшь папку аддона в папку аддонов и включаешь его здесь. Описание API — docs/addons.md в репозитории.", "Addons are separate programs that control Wavy through a local API: put an addon's folder into the addons folder and enable it here. The API is described in docs/addons.md in the repository.")).color(th().muted).size(12.5));
                         ui.horizontal(|ui| {
@@ -4977,6 +5019,7 @@ impl App {
             }
         });
         if resp.should_close() && !matches!(m, Modal::ImportUrl { busy: true, .. } | Modal::Shazam { state: ShazamState::Adding, .. }) { close = true; }
+        if close && matches!(m, Modal::TagFix(_)) { acts.push(Act::Tag(tagfix::TagAct::Stop)); }
         if !close { self.modal = Some(m); }
     }
 
@@ -5264,6 +5307,18 @@ fn fetch_audio(yt: &YouTube, t: &Track, cache: &Path) -> Result<AudioSrc, String
         dl.cancel();
         return Err(e);
     }
+    // podcast episode: the downloaded copy, or the enclosure streamed into the cache
+    if t.kind == "podcast" {
+        if let Some(p) = t.path.as_ref().map(PathBuf::from).filter(|p| p.exists()) { return Ok(AudioSrc::File(p)); }
+        let url = t.url.clone().unwrap_or_default();
+        let path = cache.join(format!("{}.pod.{}", wavy_core::sha16(url.as_bytes()), podcasts::audio_ext(&url)));
+        if wavy_core::stream::is_complete(&path) { return Ok(AudioSrc::File(path)); }
+        let dl = wavy_core::stream::Download::start(url, path, None);
+        if dl.wait_for(200 * 1024, Duration::from_secs(30)) { return Ok(AudioSrc::Stream(dl)); }
+        let e = dl.error().unwrap_or_else(|| l!("лента подкаста долго не отдаёт файл", "the podcast host is slow to send the file").into());
+        dl.cancel();
+        return Err(e);
+    }
     let key = t.url.clone().unwrap_or_default();
     let path = cache.join(format!("{}.s.m4a", wavy_core::sha16(key.as_bytes())));
     if wavy_core::stream::is_complete(&path) { return Ok(AudioSrc::File(path)); }
@@ -5351,6 +5406,10 @@ fn track_menu(ui: &mut egui::Ui, ids: &[String], t: &Track, pid: Option<&str>, p
     let lbl = if ids.len() > 1 { lf!("Сохранить как MP3 ({})…", "Save as MP3 ({})…", ids.len()) } else { l!("Сохранить как MP3…", "Save as MP3…").into() };
     if ui.button(lbl).clicked() { acts.push(Act::Export(ids.clone(), None)); ui.close(); }
     if let Some(p) = pid { if ui.button(l!("Убрать из плейлиста", "Remove from playlist")).clicked() { acts.push(Act::RemoveFrom(p.into(), ids.clone())); ui.close(); } }
+    if ids.len() > 1 {
+        if ui.button(lf!("Изменить {} треков…", "Edit {} tracks…", ids.len())).clicked() { acts.push(Act::Tag(tagfix::TagAct::OpenEdit(ids.clone()))); ui.close(); }
+        if t.is_local() && ui.button(lf!("Теги с MusicBrainz ({})…", "Tags from MusicBrainz ({})…", ids.len())).on_hover_text(l!("Найти верные теги и обложки для своих файлов среди выбранных", "Find the right tags and covers for your own files among the selected")).clicked() { acts.push(Act::Tag(tagfix::TagAct::Lookup(ids.clone()))); ui.close(); }
+    }
     if ids.len() == 1 {
         if t.video_id.is_some() && ui.button(l!("Радио по треку", "Track radio")).on_hover_text(l!("Похожие песни с YouTube — в очередь", "Similar songs from YouTube — into the queue")).clicked() { acts.push(Act::Radio(t.id.clone())); ui.close(); }
         if t.video_id.is_some() && t.anime.is_none() && ui.button(l!("Выбрать другое видео…", "Pick another video…")).on_hover_text(l!("Если нашлось не то: другая версия, кавер, клип вместо песни", "If the wrong one was found: another version, a cover, a music video instead of the song")).clicked() {
@@ -5361,6 +5420,7 @@ fn track_menu(ui: &mut egui::Ui, ids: &[String], t: &Track, pid: Option<&str>, p
         }
         if artist_linkable(t) && ui.button(l!("Перейти к исполнителю", "Go to artist")).on_hover_text(wavy_core::artist::lookup_name(&t.artist)).clicked() { acts.push(Act::Artist(artist::by_name(&t.artist))); ui.close(); }
         if ui.button(l!("Изменить…", "Edit…")).clicked() { acts.push(Act::Modal(Modal::EditTrack { id: t.id.clone(), title: t.title.clone(), artist: t.artist.clone(), album: t.album.clone() })); ui.close(); }
+        if t.is_local() && t.anime.is_none() && ui.button(l!("Теги с MusicBrainz…", "Tags from MusicBrainz…")).on_hover_text(l!("Найти верные название, исполнителя, альбом и обложку", "Find the right title, artist, album and cover")).clicked() { acts.push(Act::Tag(tagfix::TagAct::Lookup(ids.clone()))); ui.close(); }
         if let Some(p) = &t.path { if ui.button(l!("Показать в папке", "Show in folder")).clicked() { acts.push(Act::Reveal(p.clone())); ui.close(); } }
         if let Some(u) = &t.url { if ui.button(l!("Открыть в браузере", "Open in browser")).clicked() { acts.push(Act::OpenUrl(u.clone())); ui.close(); } }
     }

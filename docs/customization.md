@@ -18,6 +18,7 @@ Contents:
 [Stream](#stream) · [YouTube](#youtube) · [Cache and offline](#cache-and-offline) ·
 [Scrobbling](#scrobbling) · [Anime](#anime) · [Video](#video) · [Sync with the phone](#sync-with-the-phone) ·
 [Spotify](#spotify) · [Own music server](#own-music-server) · [Music folders](#music-folders) ·
+[Folders](#folders) · [Editing tracks](#editing-tracks) · [Tags and covers](#tags-and-covers) · [Podcasts](#podcasts) ·
 [Addons](#addons) · [Backups](#backups) · [Updates](#updates) · [Where settings live](#where-settings-live)
 
 ## Language
@@ -44,8 +45,8 @@ restart. On the PC the tray menu follows after a restart.
 | **Interface size** | 100% | Scales the whole interface from 80% to 160%: text, buttons, covers. Handy on a 4K screen or a small laptop. On the PC `Ctrl+plus` and `Ctrl+minus` change it in 10% steps and `Ctrl+0` brings back 100%. *Phone too.* |
 | **Compact track list** | Off | Lower rows with smaller covers, so more songs fit on screen. *Phone too.* |
 | **Show in lists: covers / numbers / album / duration** | All on | Turn off the columns you don't need. With numbers off, the playing song still gets its icon. *Phone too, except album* (the phone has no album column). |
-| **In the sidebar** | All shown | Untick sections you never use: Albums, Artists, Liked, Recap, Search, For you, Anime, Smart playlists. Library, playlists and Settings always stay. *Phone:* the Anime and Search tabs can be hidden. |
-| **Open at startup** | Library | The page Wavy opens on: Library, Liked, Albums, Artists, For you, Anime, Search or Recap. *Phone:* Library, Playlists, Anime or Search. |
+| **In the sidebar** | All shown | Untick sections you never use: Albums, Artists, Folders, Liked, Recap, Search, For you, Anime, Podcasts, Smart playlists. Library, playlists and Settings always stay. *Phone:* the Anime and Search tabs can be hidden. |
+| **Open at startup** | Library | The page Wavy opens on: Library, Liked, Albums, Artists, Folders, For you, Anime, Podcasts, Search or Recap. *Phone:* Library, Playlists, Anime or Search. |
 | **Sidebar width** | 232 px | 190–320 px. Wider shows longer playlist names. |
 | **Player shows the time left** | Off | The player shows "-2:31" (time left) instead of the song's length. Clicking (tapping) the time in the player switches it too. *Phone too.* |
 | **Lyrics text size** | 15 | 12–28. The current line is a bit bigger. The phone shows lyrics slightly larger at the same value. *Phone too.* |
@@ -163,7 +164,7 @@ adds a button that opens YouTube tracks.
 ## Scrobbling
 
 **PC.** **Last.fm** (your own API key and secret) and **ListenBrainz** (your token). A song
-counts once half of it has played, or 4 minutes. Anime episodes aren't sent.
+counts once half of it has played, or 4 minutes. Anime and podcast episodes aren't sent.
 
 ## Anime
 
@@ -199,6 +200,61 @@ address, user, password. Only a key derived from the password is stored.
 **PC.** New files in these folders join the library by themselves (checked every 5 minutes).
 Songs you delete aren't added back.
 
+## Folders
+
+**PC.** **Folders** in the sidebar shows your own files the way they sit on disk. It starts at the
+deepest folder that holds all your music; a chain of folders with nothing but one subfolder is
+shown as one step ("Music/Rock/Old"). Breadcrumbs on top lead back up. Each subfolder shows how
+many songs it holds, with everything inside it; the songs right in the folder are the usual
+track list. **Play all** and **Shuffle** take the folder with its subfolders, in file order;
+**Tags from MusicBrainz** checks all of them; right-click a subfolder to play it or save it as a
+playlist. Hide the section in [Look](#look) if you don't need it.
+
+## Editing tracks
+
+**PC.** "Edit…" in a song's menu changes its title, artist, album and cover. Select several
+songs (Ctrl/Shift-click) and choose **Edit N tracks…** to change them together: a field that
+differs between them shows "(various)" and stays as it is unless you type something; **One
+cover for all…** puts the same picture on every one of them. Edits change Wavy's library, not
+the files.
+
+## Tags and covers
+
+**PC.** For your own files Wavy can look up the right tags on [MusicBrainz](https://musicbrainz.org):
+**Tags from MusicBrainz…** in a song's menu (or for several selected songs, or a whole folder in
+[Folders](#folders)). Wavy searches by title, artist and length (file names like "01 - Artist -
+Title" are understood), then shows what would change, old → new: title, artist, album, year,
+track number and a cover from the Cover Art Archive. Untick what's wrong and press **Apply**.
+MusicBrainz answers one request a second, so a long list takes a while; the results show up as
+they arrive and you can apply them before it finishes.
+
+**Covers** at the top of the Library (also in Settings and `Ctrl+K`) finds missing covers: one
+search per album for your files without a cover.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Also write fixed tags and covers into the files themselves** | Off | Off: only Wavy's library changes and your files stay untouched. On: accepted tags and covers are also written into the music files (MP3, FLAC, M4A, OGG…), so other players see them. Year and track number are only kept in the files. |
+
+Only the song's tags are sent to MusicBrainz, never anything about you.
+
+## Podcasts
+
+**PC.** **Podcasts** in the sidebar. Find a show by name (through the Apple Podcasts directory)
+or paste its RSS feed link, then **Subscribe**. A show's page lists its episodes, newest first,
+with the date and length. Episodes play straight from the feed; Wavy remembers where you stopped
+and continues from there, marks an episode played once it's nearly over, and shows how much is
+left of one you started. The tick on the right marks an episode played or not; the arrow next to
+it downloads it for listening without the internet (into the `podcasts` folder in the data
+folder). **Hide played** keeps the list short. The number next to "Podcasts" in the sidebar counts
+new episodes since you last opened the show.
+
+Episodes don't count toward plays, Recap, smart playlists or "For you", and aren't sent to
+Last.fm or ListenBrainz.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Check for new episodes** | Every 6 h | By hand, every hour, every 6 hours or once a day. **Check for new** on the Podcasts page checks right away. |
+
 ## Addons
 
 **PC.** Small programs that extend Wavy. Turn each on or off, see its log, restart it. Writing
@@ -228,8 +284,8 @@ Field names, for editing the file by hand (Wavy must be closed):
 | --- | --- | --- |
 | `look` | `uiScale` | 0.8–1.6 |
 | | `compactRows`, `showCovers`, `showNumbers`, `showAlbum`, `showDuration`, `remainingTime` | true / false |
-| | `hiddenNav` | list of `albums`, `artists`, `liked`, `recap`, `search`, `foryou`, `anime`, `smart` |
-| | `startView` | `library`, `liked`, `albums`, `artists`, `foryou`, `anime`, `search`, `recap` (phone: `library`, `playlists`, `anime`, `search`) |
+| | `hiddenNav` | list of `albums`, `artists`, `folders`, `liked`, `recap`, `search`, `foryou`, `anime`, `podcasts`, `smart` |
+| | `startView` | `library`, `liked`, `albums`, `artists`, `folders`, `foryou`, `anime`, `podcasts`, `search`, `recap` (phone: `library`, `playlists`, `anime`, `search`) |
 | | `sidebarWidth` | 190–320 |
 | | `lyricsSize` | 12–28 |
 | `behavior` | `seekStep` | 1–60 (seconds) |
@@ -239,3 +295,5 @@ Field names, for editing the file by hand (Wavy must be closed):
 | | `resumeOnStart` | `paused`, `play`, `off` |
 | | `countPlayAfter` | 5–240 (seconds) |
 | `shuffleOpts` | see [Shuffle → Where it's stored](shuffle.md#where-its-stored) | |
+| `podcasts` | `checkHours` | 0 (by hand), 1, 6, 24 |
+| `tagFix` | `writeFiles` | true / false |

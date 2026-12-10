@@ -13,13 +13,16 @@ pub mod animethemes;
 pub mod aniskip;
 pub mod discord;
 pub mod ffmpeg;
+pub mod folders;
 pub mod local;
 pub mod lastfm;
 pub mod listenbrainz;
 pub mod lyrics;
 pub mod markdown;
 pub mod media;
+pub mod musicbrainz;
 pub mod overlay;
+pub mod podcast;
 pub mod shazam;
 pub mod shikimori;
 pub mod shuffle;
@@ -41,7 +44,7 @@ use std::path::PathBuf;
 pub struct Track {
     pub id: String,
     #[serde(rename = "type")]
-    pub kind: String, // local | youtube | stream
+    pub kind: String, // local | youtube | stream | radio | subsonic | podcast
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
