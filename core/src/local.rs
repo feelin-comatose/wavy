@@ -54,14 +54,37 @@ pub fn changed_since(dir: &Path, since_ms: u64) -> Vec<PathBuf> {
 pub fn parse_gain(s: &str) -> Option<f32> { s.trim().trim_end_matches(|c: char| c.is_alphabetic() || c.is_whitespace()).trim().parse().ok() }
 
 /// ReplayGain of a file as a volume factor (track gain; the peak keeps it from clipping). None — no tags.
-pub fn replaygain(file: &Path) -> Option<f32> {
+pub fn replaygain(file: &Path) -> Option<f32> { replaygain_of(file, false) }
+
+/// ReplayGain as a volume factor: the album gain when `album` is set and the file has it, otherwise the track gain.
+pub fn replaygain_of(file: &Path, album: bool) -> Option<f32> {
+    use lofty::tag::ItemKey::*;
     let tagged = lofty::read_from_path(file).ok()?;
-    tagged.tags().iter().find_map(|tag| {
-        let db = parse_gain(tag.get_string(lofty::tag::ItemKey::ReplayGainTrackGain)?)?;
-        let peak = tag.get_string(lofty::tag::ItemKey::ReplayGainTrackPeak).and_then(|p| p.trim().parse::<f32>().ok()).filter(|p| *p > 0.0);
+    let read = |gain: lofty::tag::ItemKey, peak: lofty::tag::ItemKey| tagged.tags().iter().find_map(|tag| {
+        let db = parse_gain(tag.get_string(gain.clone())?)?;
+        let peak = tag.get_string(peak.clone()).and_then(|p| p.trim().parse::<f32>().ok()).filter(|p| *p > 0.0);
         let g = 10f32.powf(db.clamp(-24.0, 24.0) / 20.0);
         Some(match peak { Some(p) => g.min(1.0 / p), None => g })
-    })
+    });
+    if album { if let Some(g) = read(ReplayGainAlbumGain, ReplayGainAlbumPeak) { return Some(g); } }
+    read(ReplayGainTrackGain, ReplayGainTrackPeak)
+}
+
+/// Whether to use the album gain for `cur` ("Normalize volume" → ReplayGain: "track", "album" or "auto").
+/// "auto": the album gain while an album plays in order — the song before or after it in the queue is from the same album
+/// (a shuffled mix keeps track gain, so every song sounds equally loud).
+pub fn album_gain(mode: &str, cur: &Track, prev: Option<&Track>, next: Option<&Track>) -> bool {
+    match mode {
+        "album" => true,
+        "auto" => {
+            // the same album name, and the same artist or folder (a "Greatest Hits" of someone else isn't the same album)
+            let album = cur.album.trim().to_lowercase();
+            let dir = |t: &Track| t.path.as_deref().and_then(|p| Path::new(p).parent().map(Path::to_path_buf));
+            let same = |o: Option<&Track>| o.is_some_and(|o| o.album.trim().to_lowercase() == album && (o.artist == cur.artist || dir(o).is_some_and(|d| Some(d) == dir(cur))));
+            !album.is_empty() && (same(prev) || same(next))
+        }
+        _ => false,
+    }
 }
 
 pub fn local_id(p: &Path) -> String {
@@ -152,6 +175,26 @@ mod watch_tests {
         assert_eq!(parse_gain(" -3 "), Some(-3.0));
         assert_eq!(parse_gain("loud"), None);
         assert!(replaygain(Path::new("/no/such/file.mp3")).is_none());
+        assert!(replaygain_of(Path::new("/no/such/file.mp3"), true).is_none());
+    }
+
+    #[test]
+    fn album_gain_modes() {
+        let t = |album: &str, artist: &str, path: &str| -> Track {
+            serde_json::from_value(serde_json::json!({ "id": path, "type": "local", "title": "x", "artist": artist, "album": album, "path": path })).unwrap()
+        };
+        let (a1, a2) = (t("Meteora", "Linkin Park", "/m/lp/01.flac"), t("Meteora", "Linkin Park", "/m/lp/02.flac"));
+        let various = t("Meteora", "Someone", "/m/va/05.flac");
+        let other = t("Hybrid Theory", "Linkin Park", "/m/ht/01.flac");
+        assert!(!album_gain("track", &a1, None, Some(&a2)));
+        assert!(album_gain("album", &a1, None, None));
+        // auto: album order → album gain, a mix → track gain
+        assert!(album_gain("auto", &a2, Some(&a1), Some(&other)));
+        assert!(album_gain("auto", &a1, None, Some(&a2)));
+        assert!(!album_gain("auto", &a1, Some(&other), Some(&various)));
+        assert!(!album_gain("auto", &t("", "A", "/x/1.mp3"), Some(&t("", "A", "/x/2.mp3")), None));
+        // a compilation: other artists, but the same folder
+        assert!(album_gain("auto", &t("Hits", "B", "/c/02.mp3"), Some(&t("Hits", "A", "/c/01.mp3")), None));
     }
 
     #[test]

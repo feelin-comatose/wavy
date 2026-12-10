@@ -8,6 +8,9 @@ mod viz;
 #[path = "../src/fx.rs"]
 #[allow(dead_code)]
 mod fx;
+#[path = "../src/wasapi.rs"]
+#[allow(dead_code)]
+mod wasapi;
 #[path = "../src/player.rs"]
 mod player;
 

@@ -18,10 +18,14 @@ pub struct Settings {
     /// band gains, dB (−12…+12)
     pub eq: [f32; 10],
     pub normalize: bool,
+    /// equalizer preamp, dB (≤ 0; headphone correction lowers the level so boosted bands don't clip)
+    pub preamp: f32,
+    /// equalizer filter width (1.1; AutoEq profiles are made for 1.41)
+    pub q: f32,
 }
 
 impl Default for Settings {
-    fn default() -> Self { Self { speed: 1.0, eq_on: false, eq: [0.0; 10], normalize: false } }
+    fn default() -> Self { Self { speed: 1.0, eq_on: false, eq: [0.0; 10], normalize: false, preamp: 0.0, q: 1.1 } }
 }
 
 /// Settings shared by all tracks (changed from the UI).
@@ -113,7 +117,7 @@ impl<S: Source> Fx<S> {
         self.filters = if self.settings.eq_on {
             BANDS.iter().zip(self.settings.eq.iter())
                 .filter(|(f, db)| db.abs() > 0.05 && **f < fs * 0.45)
-                .map(|(f, db)| Biquad::peaking(*f, 1.1, *db, fs)).collect()
+                .map(|(f, db)| Biquad::peaking(*f, self.settings.q.clamp(0.3, 4.0), *db, fs)).collect()
         } else { Vec::new() };
         if self.filters.len() != old.len() { self.state = vec![[[0.0; 4]; MAX_CH]; self.filters.len()]; }
     }
@@ -126,7 +130,7 @@ impl<S: Source> Fx<S> {
         self.ch = ch.min(MAX_CH);
         self.rate = rate;
         if v != self.version || fmt_changed {
-            let eq_changed = s.eq != self.settings.eq || s.eq_on != self.settings.eq_on;
+            let eq_changed = s.eq != self.settings.eq || s.eq_on != self.settings.eq_on || s.q != self.settings.q;
             self.settings = s;
             self.version = v;
             if eq_changed || fmt_changed || self.filters.is_empty() == self.settings.eq_on { self.rebuild(); }
@@ -171,8 +175,9 @@ impl<S: Source> Fx<S> {
             self.gain += (1.0 - self.gain) * (dt / 0.3).min(1.0);
         }
         let needs_limit = self.gain > 1.0 || !self.filters.is_empty();
+        let pre = if self.settings.eq_on && self.settings.preamp < 0.0 { 10f32.powf(self.settings.preamp.max(-20.0) / 20.0) } else { 1.0 };
         for c in 0..ch {
-            let mut y = self.frame[c] * self.gain;
+            let mut y = self.frame[c] * self.gain * pre;
             // soft limiting: louder than 0.9 is smoothly pressed toward 1.0 (no crackle)
             if needs_limit && y.abs() > 0.9 { y = y.signum() * (0.9 + 0.1 * ((y.abs() - 0.9) / 0.1).tanh()); }
             self.frame[c] = y;
@@ -267,6 +272,20 @@ mod tests {
         assert!(rms(&out[20000..]) > 0.6, "буст не сработал: {}", rms(&out[20000..]));
         assert!((rms(&hi[20000..]) - 0.3535).abs() < 0.03, "задело другие частоты: {}", rms(&hi[20000..]));
         assert!(out.iter().all(|x| x.abs() <= 1.0));
+    }
+
+    #[test]
+    fn preamp_lowers_the_level() {
+        let sh = Shared::default();
+        sh.set(Settings { eq_on: true, preamp: -6.0, q: wavy_core::autoeq::Q, ..Default::default() });
+        let out: Vec<f32> = Fx::new(tone(1000.0, 1.0), sh.clone(), Pos::default()).collect();
+        assert!((rms(&out[20000..]) / 0.3535 - 0.501).abs() < 0.01, "{}", rms(&out[20000..]));
+        // the preamp belongs to the equalizer: off with it
+        sh.set(Settings { eq_on: false, preamp: -6.0, ..Default::default() });
+        let out: Vec<f32> = Fx::new(tone(1000.0, 1.0), sh, Pos::default()).collect();
+        assert!((rms(&out[20000..]) - 0.3535).abs() < 0.01);
+        // AutoEq's bands are the equalizer's bands
+        assert_eq!(BANDS, wavy_core::autoeq::BANDS);
     }
 
     #[test]

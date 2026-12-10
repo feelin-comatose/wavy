@@ -8,6 +8,7 @@ pub mod recs;
 pub mod romaji;
 pub mod anilist;
 pub mod artist;
+pub mod autoeq;
 pub mod anime;
 pub mod animethemes;
 pub mod aniskip;

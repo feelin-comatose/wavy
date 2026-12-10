@@ -4,6 +4,12 @@ use serde_json::Value;
 
 pub const REPO: &str = "feelin-comatose/wavy";
 
+/// The release file this build updates itself from: the Windows exe, or the bare Apple Silicon binary
+/// (releases also carry Wavy-macos.zip with Wavy.app for installing by hand). None — this system doesn't self-update.
+pub const ASSET: Option<&str> = if cfg!(windows) { Some("Wavy.exe") }
+    else if cfg!(all(target_os = "macos", target_arch = "aarch64")) { Some("Wavy-macos-arm64") }
+    else { None };
+
 /// Build number of this exe (None — not built in GitHub Actions).
 pub fn current_build() -> Option<u32> {
     option_env!("WAVY_BUILD").and_then(|s| s.parse().ok())
@@ -16,7 +22,7 @@ pub struct Release {
 
 /// Whether there's a newer build than the current one.
 pub fn check() -> Result<Option<Release>, String> {
-    let Some(cur) = current_build() else { return Ok(None) };
+    let (Some(cur), Some(asset)) = (current_build(), ASSET) else { return Ok(None) };
     let mut r = wavy_core::http()
         .get(&format!("https://api.github.com/repos/{REPO}/releases/latest"))
         .header("Accept", "application/vnd.github+json")
@@ -26,15 +32,19 @@ pub fn check() -> Result<Option<Release>, String> {
     let v: Value = serde_json::from_str(&r.body_mut().read_to_string().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     let build = v["tag_name"].as_str().and_then(|t| t.strip_prefix("build-")).and_then(|n| n.parse::<u32>().ok()).ok_or(l!("непонятный формат релиза", "unexpected release format"))?;
     if build <= cur { return Ok(None); }
-    let url = v["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"] == "Wavy.exe"))
-        .and_then(|x| x["browser_download_url"].as_str()).ok_or(l!("в релизе нет Wavy.exe", "the release has no Wavy.exe"))?.to_string();
+    let url = match v["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"] == asset)).and_then(|x| x["browser_download_url"].as_str()) {
+        Some(u) => u.to_string(),
+        // the macOS build doesn't hold up a release when it fails: no file this time — wait for the next one
+        None if !cfg!(windows) => return Ok(None),
+        None => return Err(lf!("в релизе нет {asset}", "the release has no {asset}")),
+    };
     Ok(Some(Release { build, url }))
 }
 
 /// Download the new exe and replace the current one with it (takes effect after a restart).
 pub fn install(rel: &Release) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let tmp = exe.with_file_name("Wavy.update.exe");
+    let tmp = exe.with_file_name(if cfg!(windows) { "Wavy.update.exe" } else { "Wavy.update" });
     let resp = wavy_core::http().get(&rel.url).header("User-Agent", "wavy-player").call().map_err(|e| lf!("не удалось скачать обновление: {e}", "couldn't download the update: {e}"))?;
     let mut f = std::fs::File::create(&tmp).map_err(|e| lf!("нет доступа к папке с exe: {e}", "no access to the exe folder: {e}"))?;
     let n = std::io::copy(&mut resp.into_body().into_reader(), &mut f).map_err(|e| e.to_string())?;

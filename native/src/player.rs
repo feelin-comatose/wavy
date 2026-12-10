@@ -23,6 +23,15 @@ pub struct Audio {
     fade_in: Option<(std::time::Instant, f32)>,
     /// chosen output device name (empty — the system default)
     device: String,
+    /// ReplayGain: use the album gain for the next local file (Settings → Sound)
+    pub rg_album: bool,
+    /// play local music files in WASAPI exclusive mode (Windows, opt-in) and what's playing that way now
+    pub exclusive: bool,
+    excl: Option<crate::wasapi::Exclusive>,
+    /// a message for the user after a load (exclusive mode fell back to the normal output)
+    pub notice: Option<String>,
+    /// the last reason exclusive mode didn't work (told once, not on every song)
+    excl_err: String,
 }
 
 /// Names of the output devices the system offers right now (for the picker in the Sound window).
@@ -35,7 +44,7 @@ pub fn output_devices() -> Vec<String> {
 
 impl Audio {
     pub fn new(device: &str) -> Self {
-        let mut a = Self { _sink: None, player: None, duration: 0.0, loaded: false, error: None, stream: None, volume: 1.0, play_after: false, ffmpeg: None, fx: Default::default(), pos: Default::default(), fading: Vec::new(), fade_in: None, device: device.to_string() };
+        let mut a = Self { _sink: None, player: None, duration: 0.0, loaded: false, error: None, stream: None, volume: 1.0, play_after: false, ffmpeg: None, fx: Default::default(), pos: Default::default(), fading: Vec::new(), fade_in: None, device: device.to_string(), rg_album: false, exclusive: false, excl: None, notice: None, excl_err: String::new() };
         a.open();
         a
     }
@@ -70,6 +79,7 @@ impl Audio {
         if self.device == name { return; }
         self.device = name.to_string();
         self.stop();
+        self.excl = None;
         for (p, ..) in self.fading.drain(..) { p.stop(); }
         self.fade_in = None;
         self.player = None;
@@ -77,11 +87,35 @@ impl Audio {
     }
 
     /// Whether there's somewhere to output audio.
-    pub fn has_device(&self) -> bool { self.player.is_some() }
+    pub fn has_device(&self) -> bool { self.player.is_some() || self.excl.is_some() }
+
+    /// The current song plays in exclusive mode (no effects, no crossfade).
+    pub fn exclusive_active(&self) -> bool { self.excl.is_some() }
+    /// The format the device plays in exclusive mode, e.g. "96 kHz · 24 bit · 2 ch".
+    pub fn exclusive_format(&self) -> Option<&str> { self.excl.as_ref().map(|x| x.format.as_str()) }
+
+    /// Try a local music file in exclusive mode. The normal output lets go of the device only once
+    /// the device has agreed to the file's format; any failure leaves the normal output to play it.
+    fn load_exclusive(&mut self, path: &Path, volume: f32) -> Result<(), String> {
+        let dev = self.device.clone();
+        let x = crate::wasapi::Exclusive::open(path, &dev, volume, &mut || {
+            for (p, ..) in self.fading.drain(..) { p.stop(); }
+            self.fade_in = None;
+            self.player = None;
+            self._sink = None;
+        })?;
+        self.duration = if x.duration > 0.0 { x.duration } else { 0.0 };
+        self.volume = volume;
+        self.pos = Default::default();
+        self.excl = Some(x);
+        self.loaded = true;
+        Ok(())
+    }
 
     /// Play while the file is still downloading: the decoder reads fragments in order (no seeking),
     /// audio starts from the first kilobytes. Seeking happens once the needed chunk arrives.
     pub fn load_stream(&mut self, dl: wavy_core::stream::Download, volume: f32) -> Result<(), String> {
+        self.excl = None;
         if self.player.is_none() { self.open(); }
         let p = self.player.as_ref().ok_or_else(|| self.error.clone().unwrap_or_default())?;
         p.clear();
@@ -103,6 +137,7 @@ impl Audio {
 
     /// Internet radio: decode from the station buffer (endless, no seeking).
     pub fn load_radio(&mut self, reader: wavy_core::radio::RadioReader, codec: &str, volume: f32) -> Result<(), String> {
+        self.excl = None;
         if self.player.is_none() { self.open(); }
         self.stream = None;
         self.volume = volume;
@@ -147,7 +182,11 @@ impl Audio {
     fn reopen_at(&mut self, path: &Path, sec: f64) {
         let was_playing = self.is_playing() || self.player.as_ref().is_some_and(|p| !p.is_paused());
         let vol = self.volume;
-        if self.load(path, vol).is_ok() {
+        // a finished download keeps the output it started on (exclusive mode is for local files)
+        let excl = std::mem::replace(&mut self.exclusive, false);
+        let ok = self.load(path, vol).is_ok();
+        self.exclusive = excl;
+        if ok {
             if let Some(p) = &self.player { let _ = p.try_seek(Duration::from_secs_f64(sec.max(0.0))); if !was_playing { p.pause(); } }
         }
     }
@@ -156,13 +195,26 @@ impl Audio {
 
     /// Open a file; for video — with the chosen audio track (index among audio tracks).
     pub fn load_track(&mut self, path: &Path, volume: f32, audio: usize) -> Result<(), String> {
+        self.excl = None;
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+        if self.exclusive && !wavy_core::local::VIDEO_EXT.contains(&ext.as_str()) {
+            self.stream = None;
+            if let Some(p) = &self.player { p.clear(); }
+            match self.load_exclusive(path, volume) {
+                Ok(()) => { self.excl_err.clear(); return Ok(()); }
+                Err(e) => {
+                    wavy_core::log(&format!("монопольный режим не вышел ({e}) — обычный вывод"));
+                    if self.excl_err != e { self.notice = Some(lf!("Монопольный режим: {e}. Играет через обычный вывод.", "Exclusive mode: {e}. Playing through the normal output.")); }
+                    self.excl_err = e;
+                }
+            }
+        }
         if self.player.is_none() { self.open(); }
         self.stream = None;
         self.volume = volume;
         let p = self.player.as_ref().ok_or_else(|| self.error.clone().unwrap_or_default())?;
         p.clear();
         self.loaded = false;
-        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
         if wavy_core::local::VIDEO_EXT.contains(&ext.as_str()) {
             // video file: rodio would take the first track (video), so we pick the audio one ourselves
             match AudioOfVideo::open(path, audio) {
@@ -199,7 +251,7 @@ impl Audio {
             }
         };
         self.duration = rodio::Source::total_duration(&dec).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-        p.append(crate::fx::Fx::new(dec, self.fx.clone(), self.pos.clone()).with_replaygain(wavy_core::local::replaygain(path)));
+        p.append(crate::fx::Fx::new(dec, self.fx.clone(), self.pos.clone()).with_replaygain(wavy_core::local::replaygain_of(path, self.rg_album)));
         p.set_volume(if self.fade_in.is_some() { 0.0 } else { volume });
         p.play();
         self.loaded = true;
@@ -208,6 +260,7 @@ impl Audio {
 
     pub fn stop(&mut self) {
         self.play_after = false;
+        self.excl = None;
         if let Some(p) = &self.player { p.clear(); }
         self.loaded = false;
         // the previous track's unfinished stream isn't needed anymore
@@ -215,23 +268,33 @@ impl Audio {
     }
     pub fn play(&mut self) {
         if self.buffering() { self.play_after = true; return; } // will play from the right place once downloaded
+        if let Some(x) = &self.excl { x.set_paused(false); }
         if let Some(p) = &self.player { p.play() }
     }
     pub fn pause(&mut self) {
         self.play_after = false;
         for (p, ..) in self.fading.drain(..) { p.stop(); } // pause in the middle of a crossfade — silence immediately
+        if let Some(x) = &self.excl { x.set_paused(true); }
         if let Some(p) = &self.player { p.pause() }
     }
-    pub fn is_playing(&self) -> bool { self.loaded && self.player.as_ref().is_some_and(|p| !p.is_paused() && !p.empty()) }
+    pub fn is_playing(&self) -> bool {
+        if let Some(x) = &self.excl { return self.loaded && !x.paused() && !x.finished(); }
+        self.loaded && self.player.as_ref().is_some_and(|p| !p.is_paused() && !p.empty())
+    }
     /// Position in the track (track time, taking speed into account).
-    pub fn position(&self) -> f64 { if self.player.is_some() { self.pos.get() } else { 0.0 } }
+    pub fn position(&self) -> f64 {
+        if let Some(x) = &self.excl { return x.position(); }
+        if self.player.is_some() { self.pos.get() } else { 0.0 }
+    }
     pub fn set_volume(&mut self, v: f32) {
         self.volume = v * v; // quadratic curve — sounds more natural
+        if let Some(x) = &self.excl { x.set_volume(v * v); }
         if self.fade_in.is_none() { if let Some(p) = &self.player { p.set_volume(v * v) } }
     }
 
     /// Crossfade: the current track moves to a separate player and fades out over `secs`; the next one will fade in.
     pub fn begin_crossfade(&mut self, secs: f32) {
+        if self.excl.is_some() { return; } // exclusive mode plays one song at a time
         let Some(sink) = &self._sink else { return };
         let Some(old) = self.player.take() else { return };
         let dl = self.stream.take().map(|(d, _)| d);
@@ -275,10 +338,14 @@ impl Audio {
             }
             return;
         }
+        if let Some(x) = &self.excl { x.seek(sec); return; }
         if let Some(p) = &self.player { let _ = p.try_seek(Duration::from_secs_f64(sec.max(0.0))); }
     }
     /// The track played to the end.
-    pub fn finished(&self) -> bool { self.loaded && self.player.as_ref().is_some_and(|p| p.empty()) }
+    pub fn finished(&self) -> bool {
+        if let Some(x) = &self.excl { return self.loaded && x.finished(); }
+        self.loaded && self.player.as_ref().is_some_and(|p| p.empty())
+    }
 }
 
 /// Audio track from a video file (MP4/MOV) through symphonia — with an explicit audio track choice.

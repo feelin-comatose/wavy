@@ -12,6 +12,7 @@ A lightweight native music and anime player written in Rust (egui + rodio). No b
 ## Download
 
 **[Wavy.exe — latest build](https://github.com/feelin-comatose/wavy/releases/latest/download/Wavy.exe)** (Windows 10/11 x64, no installation needed).
+**macOS (Apple Silicon, macOS 11+):** `Wavy-macos.zip` on the [Releases](https://github.com/feelin-comatose/wavy/releases) page: unzip it and move Wavy.app to Applications. The app isn't signed, so open it the first time with right click → Open (or run `xattr -cr Wavy.app`). It updates itself like the Windows build. The Mac build is newer and less tested than the Windows one; the system tray, "close to tray" and exclusive output are Windows only.
 All builds are on the [Releases](https://github.com/feelin-comatose/wavy/releases) page. The exe is built automatically (GitHub Actions) on every code update.
 
 ## Features
@@ -49,6 +50,9 @@ All builds are on the [Releases](https://github.com/feelin-comatose/wavy/release
 - **Likes and "Liked"**: the heart on a track and in the player (`L`). Tracks in playlists, "Liked" and the queue can be reordered with the mouse.
 - **Sorting**: playlist order, "Most played", newest/oldest, by title, artist, album. Your own picture as a playlist cover, folders for playlists.
 - **Sound**: speed (slowed / nightcore), 10-band equalizer with presets, volume normalisation (using the ReplayGain values in your files' tags when they have them), crossfade 1–12 s, sleep timer. Choose the output device (speakers, headphones, USB DAC) in the Sound window; if it's unplugged, Wavy plays through the default one. A small spectrum visualizer plays along in the player bar and under the large cover (it can be switched off there too).
+- **Headphone correction (AutoEq)**: type your headphone model in the Sound window and Wavy loads its correction from the [AutoEq](https://github.com/jaakkopasanen/AutoEq) project (thousands of measured headphones) into the equalizer, with the preamp that keeps it from clipping. One click turns it off.
+- **Album ReplayGain**: volume normalisation can use the album gain (quiet songs of an album stay quiet) or pick it by itself: album gain while an album plays in order, track gain in a mix.
+- **Bit-perfect output (Windows, opt-in)**: exclusive mode sends your own files straight to the device at their own sample rate and bit depth, bypassing the Windows mixer and Wavy's effects. If the device refuses a format, the song plays the usual way.
 - **Lyrics** (`T`): synced lyrics from LRCLIB; the current line is highlighted and clicking a line seeks to it. For your own files Wavy first uses a `.lrc` file next to the song or lyrics stored in its tags, so they work offline. Japanese lyrics can show romaji under each line (the "Romaji" switch in the lyrics panel; approximate, from a built-in dictionary).
 - **Recap**: plays, minutes, top tracks and artists for the month, year or all time. Plus a duplicate finder and editing of a track's title, artist, album and cover.
 - **Track radio**: similar songs from a YouTube mix are added to the queue.
@@ -152,7 +156,7 @@ Build: `cd android && ./gradlew assembleRelease`. The APK is signed with `androi
    ```
 3. The finished file, with its icon: `target\release\wavy-native.exe`. You can rename it to `Wavy.exe` and put it anywhere: no installation needed.
 
-Linux needs `libasound2-dev` and `libxkbcommon-x11-0`.
+Linux needs `libasound2-dev` and `libxkbcommon-x11-0`. On macOS the same command builds `target/release/wavy-native` (the Xcode command line tools are enough); ffmpeg for Opus/AC3/DTS comes from Homebrew (`brew install ffmpeg`).
 
 ## Discord
 
@@ -164,7 +168,7 @@ Discord has to be running as the desktop app.
 
 ## Where data lives
 
-`%APPDATA%\wavy` (Windows) or `~/.local/share/wavy` (Linux):
+`%APPDATA%\wavy` (Windows), `~/.local/share/wavy` (Linux) or `~/Library/Application Support/wavy` (macOS):
 - `library.json`: library, playlists, settings;
 - `session.json`: queue and position;
 - `covers/`, `cache/`: covers and downloaded YouTube tracks;
@@ -185,6 +189,8 @@ docs/      addon API, settings reference, shuffle
 Fonts: Inter (OFL), icons: Phosphor (MIT). Details in `native/assets/README.md`.
 
 Romaji readings come from [JMdict](https://www.edrdg.org/jmdict/j_jmdict.html) by the Electronic Dictionary Research and Development Group, used under [CC BY-SA 4.0](https://www.edrdg.org/edrdg/licence.html) (a compact extract is in `core/assets/romaji-dict.tsv.gz`, built by `scripts/build-romaji-dict.py`).
+
+Headphone corrections are downloaded on demand from [AutoEq](https://github.com/jaakkopasanen/AutoEq) by Jaakko Pasanen (MIT license).
 
 The screenshots use a made-up demo library (artists, covers and anime titles are fictional).
 

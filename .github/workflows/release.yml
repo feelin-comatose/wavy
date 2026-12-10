@@ -40,6 +40,62 @@ jobs:
           name: Wavy-windows
           path: dist/Wavy.exe
 
+  # macOS (Apple Silicon): Wavy.app zipped for installing by hand, plus the bare binary the app updates itself from
+  # (native/src/update.rs). Best effort: a failure here never holds up the release (see `release` below).
+  macos:
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release -p wavy-native
+        env:
+          WAVY_BUILD: ${{ github.run_number }}
+
+      - name: Package
+        env:
+          BUILD: ${{ github.run_number }}
+        run: |
+          APP=dist/Wavy.app/Contents
+          mkdir -p "$APP/MacOS" "$APP/Resources"
+          cp target/release/wavy-native "$APP/MacOS/Wavy"
+          cp target/release/wavy-native dist/Wavy-macos-arm64
+          # the icon is a nicety: the app still packs without it
+          (mkdir -p icon.iconset \
+            && for s in 16 32 128 256; do sips -z $s $s native/assets/icon.png --out icon.iconset/icon_${s}x${s}.png >/dev/null \
+                 && sips -z $((s*2)) $((s*2)) native/assets/icon.png --out icon.iconset/icon_${s}x${s}@2x.png >/dev/null; done \
+            && cp native/assets/icon.png icon.iconset/icon_512x512.png \
+            && iconutil -c icns icon.iconset -o "$APP/Resources/icon.icns") || echo "::warning::no app icon"
+          cat > "$APP/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>Wavy</string>
+            <key>CFBundleDisplayName</key><string>Wavy</string>
+            <key>CFBundleExecutable</key><string>Wavy</string>
+            <key>CFBundleIdentifier</key><string>io.github.feelin-comatose.wavy</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleIconFile</key><string>icon</string>
+            <key>CFBundleShortVersionString</key><string>1.0.${BUILD}</string>
+            <key>CFBundleVersion</key><string>${BUILD}</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          EOF
+          cd dist && ditto -c -k --keepParent Wavy.app Wavy-macos.zip && rm -rf Wavy.app
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Wavy-macos
+          path: |
+            dist/Wavy-macos.zip
+            dist/Wavy-macos-arm64
+
   # Desktop tests and the memory budget (CLAUDE.md): the Linux build plays music and video from a demo library, and its private
   # memory is measured (scripts/mem-check.py). Over 100 MB while playing music blocks the release.
   # No GPU here, so the in-process software renderer adds ~8 MB compared with a real PC.
@@ -150,8 +206,8 @@ jobs:
           path: dist/Wavy.apk
 
   release:
-    needs: [windows, android, ffmpeg, memory]
-    # the exe ships even if the Android build broke — so PC updates aren't blocked;
+    needs: [windows, android, ffmpeg, memory, macos]
+    # the exe ships even if the Android or macOS build broke — so PC updates aren't blocked;
     # it doesn't ship if the memory check failed
     if: always() && needs.windows.result == 'success' && needs.memory.result == 'success'
     runs-on: ubuntu-latest
@@ -170,6 +226,7 @@ jobs:
           body: |
             **Windows 10/11:** `Wavy.exe` — установка не нужна. SmartScreen может предупредить (exe не подписан): «Подробнее» → «Выполнить в любом случае».
             **Android 8+:** `Wavy.apk` — разреши установку из браузера/файлового менеджера. Дальше обе версии обновляются сами.
+            **macOS 11+ (Apple Silicon):** `Wavy-macos.zip` — распакуй и перенеси Wavy.app в «Программы». Приложение не подписано: при первом запуске правый клик → «Открыть» (или `xattr -cr Wavy.app` в Терминале). Дальше обновляется само; `Wavy-macos-arm64` нужен для этого, скачивать его не нужно. В этом релизе файлов для Mac может не быть, если их сборка не удалась.
             `ffmpeg.exe` скачивать не нужно — Wavy возьмёт его сам, когда встретится видео в HEVC/VP9/AV1 или звук Opus/AC3/DTS.
 
             Коммит: ${{ github.sha }}

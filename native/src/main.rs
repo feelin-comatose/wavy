@@ -25,6 +25,8 @@ mod artist;
 mod folders;
 mod podcasts;
 mod tagfix;
+mod hifi;
+mod wasapi;
 use theme::p as th;
 
 use eframe::egui::{self, Align, Align2, Color32, ColorImage, CornerRadius, FontId, Id, Layout, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, TextureOptions, Vec2};
@@ -68,6 +70,8 @@ enum Bg {
     Pod(podcasts::PodMsg), Tag(tagfix::TagMsg),
     /// background picture decoded (None — no picture or it failed to load)
     Background(Option<ColorImage>),
+    /// headphone list / correction downloaded (hifi.rs)
+    Hifi(hifi::Msg),
     /// own music server: signed in (or not); its playlists and albums for the import dialog
     Subsonic(Result<wavy_core::subsonic::Server, String>),
     SubsonicLists(Result<(Vec<wavy_core::subsonic::Item>, Vec<wavy_core::subsonic::Item>), String>),
@@ -181,6 +185,8 @@ enum PickTarget {
 enum Act {
     /// podcasts (podcasts.rs); tags, covers and editing many tracks (tagfix.rs)
     Pod(podcasts::PodAct), Tag(tagfix::TagAct),
+    /// headphone correction, exclusive output (hifi.rs)
+    Hifi(hifi::Cmd),
     /// own background picture: choose one (dialog), remove it
     BackgroundPick, BackgroundClear,
     Play(Vec<String>, usize, bool),
@@ -373,6 +379,8 @@ struct App {
     /// "For you" tab
     foryou: foryou::ForYou,
     artist: artist::ArtistPage,
+    /// Sound panel: headphone correction search (hifi.rs)
+    hifi: hifi::Hifi,
     /// Last.fm: who has already been sent "now playing", what's already scrobbled, when playback started (s), sign-in token
     lfm_np: Option<String>,
     lfm_done: Option<String>,
@@ -493,7 +501,7 @@ impl App {
             show_video: false, fullscreen: false, video: None, video_loading: None, video_dl: None, video_error: None, upd: None, upd_checked: None, started: Instant::now(), pre_fullscreen: None, restore_window: None,
             _hotkeys: hotkeys, hk_rx, hk_keys, hk_capture: None,
             media_info: None, audio_sel: 0, sub_sel: None, watched_mark: None,
-            ff, reload_after_ff: false, exporting: false, cut_retries: None, counted: None, drag_ids: None, drop_at: None, hover_row: None, drag_queue: None, muted_vol: 0.0, focus_filter: false, quitting: false, sleep: None, radio: Vec::new(), show_lyrics: false, lyrics: None, lyrics_line: None, stats_period: 0, skips: None, auto_skipped: HashSet::new(), next_ep: None, stay_ep: None, shiki_code: String::new(), twitch: None, sr_tx, sr_rx, skip_vote: Default::default(), remote: { let (t, r) = channel(); (Default::default(), Default::default(), t, r) }, reward_bind: false, themes_busy: None, palette: None, docs_anchor: None, sound_open: false, acc: AccState::Off, google_login: None, wave_on: false, wave_busy: false, foryou: Default::default(), artist: Default::default(), lfm_np: None, lfm_done: None, lfm_started: 0, lfm_token: None, twitch_device: None, sr_last: Default::default(), sr_by: HashMap::new(), cache_size: None, cache_trimmed: Instant::now() - Duration::from_secs(3600), cache_counting: false, wifi: None, xfaded: None, tray: None, instance: None, cjk_loaded: false, cjk_check: Instant::now() - Duration::from_secs(60), api_rx, addon_list: Vec::new(), addon_run: Default::default(), api_token, api_pushed: Instant::now(), devices: None, undo: None, watch_checked: Instant::now() - Duration::from_secs(290), releases_checked: Instant::now() - Duration::from_secs(6 * 3600 - 60), releases_busy: false, watch_busy: Default::default(), station: None, radio_retry: None, lb_input: String::new(), lb_busy: false, spectrum: viz::Spectrum::new(32), al_input: String::new(), al_busy: false, sub_form: Default::default(), romaji: None, bg_tex: None,
+            ff, reload_after_ff: false, exporting: false, cut_retries: None, counted: None, drag_ids: None, drop_at: None, hover_row: None, drag_queue: None, muted_vol: 0.0, focus_filter: false, quitting: false, sleep: None, radio: Vec::new(), show_lyrics: false, lyrics: None, lyrics_line: None, stats_period: 0, skips: None, auto_skipped: HashSet::new(), next_ep: None, stay_ep: None, shiki_code: String::new(), twitch: None, sr_tx, sr_rx, skip_vote: Default::default(), remote: { let (t, r) = channel(); (Default::default(), Default::default(), t, r) }, reward_bind: false, themes_busy: None, palette: None, docs_anchor: None, sound_open: false, acc: AccState::Off, google_login: None, wave_on: false, wave_busy: false, foryou: Default::default(), artist: Default::default(), hifi: Default::default(), lfm_np: None, lfm_done: None, lfm_started: 0, lfm_token: None, twitch_device: None, sr_last: Default::default(), sr_by: HashMap::new(), cache_size: None, cache_trimmed: Instant::now() - Duration::from_secs(3600), cache_counting: false, wifi: None, xfaded: None, tray: None, instance: None, cjk_loaded: false, cjk_check: Instant::now() - Duration::from_secs(60), api_rx, addon_list: Vec::new(), addon_run: Default::default(), api_token, api_pushed: Instant::now(), devices: None, undo: None, watch_checked: Instant::now() - Duration::from_secs(290), releases_checked: Instant::now() - Duration::from_secs(6 * 3600 - 60), releases_busy: false, watch_busy: Default::default(), station: None, radio_retry: None, lb_input: String::new(), lb_busy: false, spectrum: viz::Spectrum::new(32), al_input: String::new(), al_busy: false, sub_form: Default::default(), romaji: None, bg_tex: None,
         };
         app.fix_episode_numbers();
         if s.yt_account && !s.yt_cookies.is_empty() { app.connect_account(&cc.egui_ctx); }
@@ -784,7 +792,10 @@ impl App {
 
     fn start_file(&mut self, path: &Path) {
         let vol = self.settings().volume;
-        match self.audio.load_track(path, vol * vol, self.audio_sel) {
+        self.prepare_output();
+        let r = self.audio.load_track(path, vol * vol, self.audio_sel);
+        if let Some(n) = self.audio.notice.take() { self.toast(n, true); }
+        match r {
             Ok(()) => {
                 self.errors_in_row = 0;
                 let cur = self.current.as_ref().map(|t| t.id.clone());
@@ -1527,6 +1538,7 @@ impl App {
                 });
             }
             Act::ForYou => self.foryou_refresh(ctx),
+            Act::Hifi(c) => self.hifi_act(c, ctx),
             Act::RecMood(i) => self.foryou_mood(i, ctx),
             Act::RecPlay(tracks, i, wave) => {
                 let cards: Vec<wavy_core::recs::Card> = tracks.into_iter().map(wavy_core::recs::Card::track).collect();
@@ -1745,7 +1757,8 @@ impl App {
             } else { ctx.request_repaint_after(at - Instant::now()); }
         }
         let st = self.settings();
-        self.audio.fx.set(fx::Settings { speed: st.speed, eq_on: st.eq_on, eq: st.eq, normalize: st.normalize });
+        let q = if st.hifi.headphones.is_empty() { fx::Settings::default().q } else { wavy_core::autoeq::Q };
+        self.audio.fx.set(fx::Settings { speed: st.speed, eq_on: st.eq_on, eq: st.eq, normalize: st.normalize, preamp: st.hifi.preamp, q });
         if self.audio.tick() { ctx.request_repaint_after(Duration::from_millis(40)); }
         // sleep timer
         if let Some(Sleep::At(t)) = self.sleep {
@@ -1753,7 +1766,7 @@ impl App {
             else { ctx.request_repaint_after(Duration::from_secs(1)); }
         }
         // crossfade: N seconds before the end start the next track while this one fades out
-        if st.crossfade > 0.0 && !self.loading && self.audio.is_playing() && self.sleep != Some(Sleep::EndOfTrack) && st.repeat != "one" {
+        if st.crossfade > 0.0 && !self.loading && self.audio.is_playing() && !self.audio.exclusive_active() && self.sleep != Some(Sleep::EndOfTrack) && st.repeat != "one" {
             if let Some(t) = self.current.clone() {
                 let dur = if self.audio.duration > 0.0 { self.audio.duration } else { t.duration };
                 let has_next = self.qi + 1 < self.queue.len() || st.repeat == "all";
@@ -1987,6 +2000,7 @@ impl App {
                     Err(e) => { self.acc = AccState::Err(e.clone()); self.toast(lf!("YouTube Music: {e}", "YouTube Music: {e}"), true); }
                 },
                 Bg::Rec(gen, slot, r) => self.foryou_row_done(gen, slot, r),
+                Bg::Hifi(m) => self.hifi_msg(m),
                 Bg::RecMood(gen, i, r) => self.foryou_mood_done(gen, i, r),
                 Bg::RecOpened(id, save, r) => self.foryou_opened(id, save, r, ctx),
                 Bg::Artist(key, r) => self.artist_loaded(key, r),
@@ -3122,7 +3136,11 @@ impl App {
                 let r = icon_btn(ui, "\u{E434}", 34.0, fx_on).on_hover_text(l!("Звук: скорость, кроссфейд, эквалайзер", "Sound: speed, crossfade, equalizer"));
                 // clicking the button opens/closes it; from the Ctrl+K palette it opens
                 let force = if std::mem::take(&mut self.sound_open) { Some(egui::SetOpenCommand::Bool(true)) } else { r.clicked().then_some(egui::SetOpenCommand::Toggle) };
-                egui::Popup::from_toggle_button_response(&r).open_memory(force).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| self.sound_ui(ui, &s, acts));
+                egui::Popup::from_toggle_button_response(&r).open_memory(force).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+                    // scrolls in a low window: the headphone search adds a list at the bottom
+                    let h = (ui.ctx().content_rect().height() - 110.0).max(200.0);
+                    egui::ScrollArea::vertical().id_salt("sound").max_height(h).min_scrolled_height(h).show(ui, |ui| self.sound_ui(ui, &s, acts));
+                });
                 // sleep timer
                 let r = icon_btn(ui, "\u{E330}", 34.0, self.sleep.is_some()).on_hover_text(match self.sleep {
                     Some(Sleep::At(t)) => lf!("Таймер сна: через {} мин", "Sleep timer: in {} min", (t.saturating_duration_since(Instant::now()).as_secs() + 59) / 60),
@@ -5050,6 +5068,7 @@ impl App {
                 if ui.selectable_label(&s.audio_device == d, label).clicked() && &s.audio_device != d { acts.push(Act::Settings(json!({"audioDevice": d}))); }
             }
         });
+        self.exclusive_ui(ui, s, acts);
         let mut v = s.visualizer;
         if ui.checkbox(&mut v, l!("Визуализатор (полоски спектра в плеере)", "Visualizer (spectrum bars in the player)")).changed() { acts.push(Act::Settings(json!({"visualizer": v}))); }
         ui.add_space(6.0);
@@ -5070,6 +5089,7 @@ impl App {
         });
         let mut nz = s.normalize;
         if ui.checkbox(&mut nz, l!("Выравнивать громкость (тихие треки громче, громкие тише)", "Normalize volume (quiet tracks louder, loud ones quieter)")).changed() { acts.push(Act::Settings(json!({"normalize": nz}))); }
+        self.replaygain_ui(ui, s, acts);
         ui.separator();
         let mut on = s.eq_on;
         ui.horizontal(|ui| {
@@ -5077,7 +5097,7 @@ impl App {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.menu_button(l!("Пресеты", "Presets"), |ui| {
                     for (name, eq) in fx::PRESETS {
-                        if ui.button(wavy_core::i18n::tr(name)).clicked() { acts.push(Act::Settings(json!({"eq": eq, "eqOn": true}))); ui.close(); }
+                        if ui.button(wavy_core::i18n::tr(name)).clicked() { acts.push(Act::Settings(json!({"eq": eq, "eqOn": true, "hifi": {"headphones": "", "headphonesSource": "", "preamp": 0.0}}))); ui.close(); }
                     }
                 });
             });
@@ -5090,13 +5110,18 @@ impl App {
                 for (i, f) in fx::BANDS.iter().enumerate() {
                     ui.vertical(|ui| {
                         ui.set_width(28.0);
-                        changed |= ui.add(egui::Slider::new(&mut eq[i], -12.0..=12.0).vertical().step_by(1.0).show_value(false)).on_hover_text(lf!("{:+.0} дБ", "{:+.0} dB", eq[i])).changed();
+                        // the slider snaps what it shows to its step: only a band the user moves takes the new value,
+                        // so headphone corrections (0.1 dB) stay exact
+                        let mut v = eq[i];
+                        let r = ui.add(egui::Slider::new(&mut v, -12.0..=12.0).vertical().step_by(0.5).show_value(false)).on_hover_text(lf!("{:+.1} дБ", "{:+.1} dB", eq[i]));
+                        if r.changed() && (r.is_pointer_button_down_on() || r.dragged() || r.has_focus()) { eq[i] = v; changed = true; }
                         ui.label(RichText::new(if *f >= 1000.0 { format!("{}k", f / 1000.0) } else { format!("{f}") }).size(10.0).color(th().muted));
                     });
                 }
                 if changed { acts.push(Act::Settings(json!({"eq": eq}))); }
             });
         });
+        self.headphones_ui(ui, s, acts);
     }
 
     /// Mini player: a small always-on-top window, draggable with the mouse.
@@ -5604,7 +5629,7 @@ fn load_cjk_fonts() -> Vec<(String, Vec<u8>)> {
         vec!["/usr/share/fonts/opentype/noto".into(), "/usr/share/fonts/noto-cjk".into(), "/usr/share/fonts/truetype/wqy".into(), "/usr/share/fonts/truetype/droid".into(), "/System/Library/Fonts".into()]
     };
     let ja = ["YuGothM.ttc", "YuGothR.ttc", "meiryo.ttc", "msgothic.ttc", "msyh.ttc", "simsun.ttc", "NotoSansCJK-Regular.ttc", "wqy-zenhei.ttc", "DroidSansFallbackFull.ttf", "Hiragino Sans GB.ttc"];
-    let ko = ["malgun.ttf", "gulim.ttc"];
+    let ko = ["malgun.ttf", "gulim.ttc", "AppleSDGothicNeo.ttc"];
     let find = |names: &[&str]| dirs.iter().flat_map(|d| names.iter().map(move |n| d.join(n))).find_map(|p| std::fs::read(&p).ok().map(|b| (p, b)));
     let mut out = Vec::new();
     if let Some((p, b)) = find(&ja) { wavy_core::log(&format!("шрифт для иероглифов: {}", p.display())); out.push(("cjk".to_string(), b)); }

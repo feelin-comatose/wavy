@@ -79,11 +79,14 @@ repeat, where added songs go. It has its own guide: [Shuffle](shuffle.md).
 | Setting | What it does |
 | --- | --- |
 | **Output** | The audio device. "System default" follows Windows. If the chosen device is unplugged, Wavy uses the default until it's back. |
+| **Exclusive mode (bit-perfect)** | *Windows only, off by default.* Songs from your computer go straight to the device at their own sample rate and bit depth, bypassing the Windows mixer. While it's on, the **equalizer, speed, volume normalization, crossfade and visualizer are off** for those songs, and other programs can't be heard on that device. At 100% volume the sound reaches the device untouched. YouTube, radio and server songs, and videos, play as usual. If the device doesn't accept a file's format, that song plays through the normal output and Wavy says why. |
 | **Visualizer** | Spectrum bars in the player while music plays. |
 | **Speed** | 0.5×–2×. The pitch changes with the speed, like nightcore or slowed versions. "Normal" resets it. |
 | **Crossfade** | 0–12 seconds of overlap between songs. Off by default. |
-| **Normalize volume** | Brings quiet songs up and loud ones down, so you don't keep reaching for the volume. |
+| **Normalize volume** | Brings quiet songs up and loud ones down, so you don't keep reaching for the volume. Files with ReplayGain tags use them instead of measuring. |
+| **ReplayGain** | Shown with Normalize volume on. **Track** (the default): every song at the same loudness. **Album**: the album's gain, so an album's quiet songs stay quiet next to its loud ones (track gain when a file has no album gain). **Auto**: album gain while an album's songs play in a row, track gain in a mix. Applies to songs from your computer from the next song on. |
 | **Equalizer** | 10 bands, ±12 dB, with presets (flat, bass, vocals and others). |
+| **Headphone correction (AutoEq)** | Type your headphone model under the equalizer and pick it from the list: its correction from the [AutoEq](https://github.com/jaakkopasanen/AutoEq) project loads into the equalizer, and it turns on. Some models have several measurements; the list says whose. The level drops by the profile's preamp (shown under the name) so boosted bands don't clip. You can still adjust bands by hand. **Turn off** flattens the equalizer and turns it off; picking a preset also replaces the correction. The list (about 1 MB) downloads the first time you search and is kept for a month. |
 
 **Sleep timer** (the moon button, PC and phone): stop in 15, 30, 45, 60 or 90 minutes, or after
 the current song.
@@ -272,8 +275,9 @@ Choose a folder (another drive survives a Windows reinstall), **Back up now**, o
 ## Where settings live
 
 - **PC:** `library.json` in the data folder (`%APPDATA%\wavy` on Windows,
-  `~/.local/share/wavy` on Linux), under `settings`. The new groups are `settings.look`,
-  `settings.behavior` and `settings.shuffleOpts`. A missing field takes its default, so older
+  `~/.local/share/wavy` on Linux, `~/Library/Application Support/wavy` on macOS), under
+  `settings`. The new groups are `settings.look`, `settings.behavior`, `settings.shuffleOpts` and
+  `settings.hifi`. A missing field takes its default, so older
   files keep working, and deleting a field resets it.
 - **Phone:** inside the app's own storage.
 - Backups (PC) include settings, so **Restore** brings them back too.
@@ -297,3 +301,7 @@ Field names, for editing the file by hand (Wavy must be closed):
 | `shuffleOpts` | see [Shuffle → Where it's stored](shuffle.md#where-its-stored) | |
 | `podcasts` | `checkHours` | 0 (by hand), 1, 6, 24 |
 | `tagFix` | `writeFiles` | true / false |
+| `hifi` | `headphones`, `headphonesSource` | the chosen headphone model and whose measurement it is (`""` — no correction) |
+| | `preamp` | −20–0 (dB; applied while the equalizer is on) |
+| | `replayGain` | `track`, `album`, `auto` |
+| | `exclusive` | true / false (Windows) |

@@ -27,6 +27,12 @@ pub struct Ffmpeg {
 
 fn exe() -> &'static str { if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" } }
 
+/// Where Linux and macOS users get ffmpeg (Wavy downloads its own only on Windows).
+fn install_hint() -> &'static str {
+    if cfg!(target_os = "macos") { l!("поставь ffmpeg через Homebrew (brew install ffmpeg)", "install ffmpeg with Homebrew (brew install ffmpeg)") }
+    else { l!("поставь ffmpeg из пакетов системы (apt install ffmpeg)", "install ffmpeg from your system packages (apt install ffmpeg)") }
+}
+
 impl Ffmpeg {
     /// Looks for an existing ffmpeg: data_dir/bin/codecs/, then PATH. Downloads nothing.
     ///
@@ -44,8 +50,11 @@ impl Ffmpeg {
         if let Ok(rd) = std::fs::read_dir(&bin_dir) {
             for e in rd.flatten() { if e.file_name().to_string_lossy().starts_with("ffmpeg.old") { let _ = std::fs::remove_file(e.path()); } }
         }
+        let works = |p: &Path| cmd(p).arg("-version").output().is_ok_and(|o| o.status.success());
+        // an app started from Finder doesn't get the shell's PATH, so Homebrew's folders are checked by name
+        let system = if cfg!(windows) { None } else { ["ffmpeg", "/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].into_iter().map(PathBuf::from).find(|p| works(p)) };
         let state = if local.exists() { State::Ready(local) }
-            else if !cfg!(windows) && cmd(Path::new("ffmpeg")).arg("-version").output().is_ok_and(|o| o.status.success()) { State::Ready("ffmpeg".into()) }
+            else if let Some(p) = system { State::Ready(p) }
             else { State::Missing };
         Self { bin_dir, state: Arc::new(Mutex::new(state)) }
     }
@@ -58,7 +67,7 @@ impl Ffmpeg {
         {
             let mut st = self.state.lock().unwrap();
             if matches!(*st, State::Ready(_) | State::Downloading(_)) { return; }
-            if !cfg!(windows) { *st = State::Failed(l!("поставь ffmpeg из пакетов системы (apt install ffmpeg)", "install ffmpeg from your system packages (apt install ffmpeg)").into()); return; }
+            if !cfg!(windows) { *st = State::Failed(install_hint().into()); return; }
             *st = State::Downloading(0);
         }
         let (state, dir) = (self.state.clone(), self.bin_dir.clone());
@@ -79,7 +88,7 @@ impl Ffmpeg {
                 match &*st {
                     State::Downloading(_) => {}
                     State::Ready(p) if has_encoder(p, "libmp3lame") => return Ok(p.clone()),
-                    _ if !cfg!(windows) => return Err(l!("нужен ffmpeg с кодировщиком MP3 — поставь его из пакетов системы (apt install ffmpeg)", "ffmpeg with an MP3 encoder is needed — install it from your system packages (apt install ffmpeg)").into()),
+                    _ if !cfg!(windows) => return Err(lf!("нужен ffmpeg с кодировщиком MP3 — {}", "ffmpeg with an MP3 encoder is needed — {}", install_hint())),
                     _ => { *st = State::Downloading(0); break; }
                 }
             }
