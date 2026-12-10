@@ -240,6 +240,10 @@ pub struct Library {
     pub liked: Vec<String>,
     /// Listening history: (track, when, ms) — for "Recap". The last 50,000 are kept.
     pub history: Vec<(String, u64)>,
+    /// Followed artists (artist pages, "New from your artists"), newest first.
+    pub followed: Vec<crate::artist::ArtistRef>,
+    /// Uploads of followed artists already announced (video ids, the last 500).
+    pub releases_seen: Vec<String>,
 }
 
 /// What a remove/delete took out of the library, so it can be put back (Undo).
@@ -318,6 +322,21 @@ impl Store {
             self.lib.settings = s;
         }
         self.save();
+    }
+
+    /// Library tracks matching a search: every word in the title, artist or album (case ignored).
+    /// Title matches first, then most played. Anime episodes aside.
+    pub fn search_local(&self, q: &str, limit: usize) -> Vec<String> {
+        let words: Vec<String> = q.to_lowercase().split_whitespace().map(String::from).collect();
+        if words.is_empty() { return Vec::new(); }
+        let mut hits: Vec<(bool, u32, &Track)> = self.lib.tracks.values().filter(|t| t.anime.is_none()).filter_map(|t| {
+            let all = format!("{} {} {}", t.title, t.artist, t.album).to_lowercase();
+            if !words.iter().all(|w| all.contains(w.as_str())) { return None; }
+            let title = t.title.to_lowercase();
+            Some((words.iter().all(|w| title.contains(w.as_str())), self.lib.plays.get(&t.id).copied().unwrap_or(0), t))
+        }).collect();
+        hits.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.title.cmp(&b.2.title)));
+        hits.into_iter().take(limit).map(|h| h.2.id.clone()).collect()
     }
 
     pub fn add_tracks(&mut self, tracks: Vec<Track>) {
@@ -767,6 +786,19 @@ mod sort_tests {
 
     fn tr(id: &str, title: &str, artist: &str, album: &str) -> Track {
         serde_json::from_value(serde_json::json!({ "id": id, "type": "local", "title": title, "artist": artist, "album": album })).unwrap()
+    }
+
+    #[test]
+    fn searches_the_library() {
+        let mut s = Store { file: std::env::temp_dir().join(format!("wavy-search-{}.json", std::process::id())), lib: Library::default() };
+        for t in [tr("1", "Numb", "Linkin Park", "Meteora"), tr("2", "Faint", "Linkin Park", "Meteora"), tr("3", "Numb Encore", "Jay-Z", ""), tr("4", "Creep", "Radiohead", "")] { s.lib.tracks.insert(t.id.clone(), t); }
+        s.lib.plays.insert("3".into(), 9);
+        // title matches first (most played first), then artist/album matches
+        assert_eq!(s.search_local("numb", 10), vec!["3", "1"]);
+        assert_eq!(s.search_local("linkin METEORA", 10).len(), 2);
+        assert_eq!(s.search_local("meteora numb", 10), vec!["1"]);
+        assert!(s.search_local("  ", 10).is_empty());
+        assert!(s.search_local("zzz", 10).is_empty());
     }
 
     #[test]

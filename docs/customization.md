@@ -44,8 +44,8 @@ restart. On the PC the tray menu follows after a restart.
 | **Interface size** | 100% | Scales the whole interface from 80% to 160%: text, buttons, covers. Handy on a 4K screen or a small laptop. On the PC `Ctrl+plus` and `Ctrl+minus` change it in 10% steps and `Ctrl+0` brings back 100%. *Phone too.* |
 | **Compact track list** | Off | Lower rows with smaller covers, so more songs fit on screen. *Phone too.* |
 | **Show in lists: covers / numbers / album / duration** | All on | Turn off the columns you don't need. With numbers off, the playing song still gets its icon. *Phone too, except album* (the phone has no album column). |
-| **In the sidebar** | All shown | Untick sections you never use: Albums, Liked, Recap, Search, For you, Anime, Smart playlists. Library, playlists and Settings always stay. *Phone:* the Anime and Search tabs can be hidden. |
-| **Open at startup** | Library | The page Wavy opens on: Library, Liked, Albums, For you, Anime, Search or Recap. *Phone:* Library, Playlists, Anime or Search. |
+| **In the sidebar** | All shown | Untick sections you never use: Albums, Artists, Liked, Recap, Search, For you, Anime, Smart playlists. Library, playlists and Settings always stay. *Phone:* the Anime and Search tabs can be hidden. |
+| **Open at startup** | Library | The page Wavy opens on: Library, Liked, Albums, Artists, For you, Anime, Search or Recap. *Phone:* Library, Playlists, Anime or Search. |
 | **Sidebar width** | 232 px | 190–320 px. Wider shows longer playlist names. |
 | **Player shows the time left** | Off | The player shows "-2:31" (time left) instead of the song's length. Clicking (tapping) the time in the player switches it too. *Phone too.* |
 | **Lyrics text size** | 15 | 12–28. The current line is a bit bigger. The phone shows lyrics slightly larger at the same value. *Phone too.* |
@@ -228,8 +228,8 @@ Field names, for editing the file by hand (Wavy must be closed):
 | --- | --- | --- |
 | `look` | `uiScale` | 0.8–1.6 |
 | | `compactRows`, `showCovers`, `showNumbers`, `showAlbum`, `showDuration`, `remainingTime` | true / false |
-| | `hiddenNav` | list of `albums`, `liked`, `recap`, `search`, `foryou`, `anime`, `smart` |
-| | `startView` | `library`, `liked`, `albums`, `foryou`, `anime`, `search`, `recap` (phone: `library`, `playlists`, `anime`, `search`) |
+| | `hiddenNav` | list of `albums`, `artists`, `liked`, `recap`, `search`, `foryou`, `anime`, `smart` |
+| | `startView` | `library`, `liked`, `albums`, `artists`, `foryou`, `anime`, `search`, `recap` (phone: `library`, `playlists`, `anime`, `search`) |
 | | `sidebarWidth` | 190–320 |
 | | `lyricsSize` | 12–28 |
 | `behavior` | `seekStep` | 1–60 (seconds) |

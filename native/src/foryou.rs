@@ -10,6 +10,9 @@ const FRESH: Duration = Duration::from_secs(3 * 3600);
 const CW: f32 = 150.0;
 const SLOT_WAVE: u32 = 10;
 const SLOT_NEW: u32 = 20;
+const SLOT_FOLLOWED: u32 = 15;
+/// daily mixes come first (slot below the seed rows' 0..)
+const SLOT_MIXES: u32 = 9;
 const SLOT_CHARTS: u32 = 30;
 /// scroll position key of the mood row
 const SLOT_MOOD: u32 = 40;
@@ -60,6 +63,37 @@ impl App {
         let spawn = |slot: u32, job: Box<dyn FnOnce() -> Result<Vec<Card>, String> + Send>, tx: Sender<Bg>, c: egui::Context| {
             std::thread::spawn(move || { let _ = tx.send(Bg::Rec(gen, slot, job())); c.request_repaint(); });
         };
+        // daily mixes: one per artist you play most, rebuilt each day
+        let (mix_seeds, mix_local) = {
+            let s = self.store.lock().unwrap();
+            let m = recs::daily_mix_seeds(&s.lib, wavy_core::now_ms(), 4);
+            let local: Vec<Vec<Track>> = m.iter().map(|x| x.local.iter().take(15).filter_map(|id| s.lib.tracks.get(id).cloned()).collect()).collect();
+            (m, local)
+        };
+        if !mix_seeds.is_empty() {
+            self.foryou.rows.push(Row { slot: SLOT_MIXES, title: l!("Миксы дня", "Your daily mixes").into(), hint: l!("Твои любимые исполнители вперемешку с похожими. Обновляются каждый день", "Your favourite artists mixed with similar ones. New every day").into(), cards: None });
+            let yt = self.yt.clone();
+            let day = wavy_core::now_ms() / 86_400_000;
+            spawn(SLOT_MIXES, Box::new(move || {
+                let mut cards = Vec::new();
+                for (i, (m, local)) in mix_seeds.into_iter().zip(mix_local).enumerate() {
+                    let radio = yt.seed_video(&m.seed).and_then(|v| yt.similar(&m.seed, &v, &HashSet::new(), 30).ok()).unwrap_or_default();
+                    let tracks = recs::daily_mix(&local, radio, 40);
+                    if tracks.len() < 5 { continue; }
+                    // "Artist, two others from the mix and more"
+                    let mut names = vec![m.artist.clone()];
+                    for t in &tracks {
+                        let a = wavy_core::artist::lookup_name(&t.artist);
+                        if names.len() < 3 && !a.is_empty() && !names.iter().any(|n| wavy_core::artist::same_name(n, &a)) { names.push(a); }
+                    }
+                    let subtitle = lf!("{} и другие", "{} and more", names.join(", "));
+                    let cover = m.seed.cover.as_deref().map(recs::small_cover);
+                    cards.push(Card { kind: CardKind::Mix(tracks), id: format!("mix:{day}:{i}"), title: lf!("Микс дня {}", "Daily mix {}", cards.len() + 1), subtitle, cover });
+                }
+                if cards.is_empty() { return Err(l!("Не получилось собрать миксы — нет связи с YouTube", "Couldn't build the mixes — YouTube didn't answer").into()); }
+                Ok(cards)
+            }), self.tx.clone(), ctx.clone());
+        }
         for (i, seed) in seeds.into_iter().enumerate() {
             let name = if seed.artist.is_empty() { seed.title.clone() } else { format!("{} — {}", seed.artist, seed.title) };
             self.foryou.rows.push(Row { slot: i as u32, title: lf!("Похоже на «{}»", "Because you listened to “{}”", seed.title), hint: lf!("Похожие песни на {name}, которых нет в библиотеке", "Songs similar to {name} that aren't in your library"), cards: None });
@@ -73,6 +107,17 @@ impl App {
             self.foryou.rows.push(Row { slot: SLOT_WAVE, title: l!("Миксы для тебя", "Mixed for you").into(), hint: l!("Начало «Моей волны»: по лайкам и истории YouTube Music", "The start of “My wave”: from your YouTube Music likes and history").into(), cards: None });
             let (yt, ex) = (self.yt.clone(), exclude.clone());
             spawn(SLOT_WAVE, Box::new(move || Ok(yt.wave(&[], &ex, 20)?.into_iter().map(Card::track).collect())), self.tx.clone(), ctx.clone());
+        }
+        let followed = self.store.lock().unwrap().lib.followed.clone();
+        if !followed.is_empty() {
+            self.foryou.rows.push(Row { slot: SLOT_FOLLOWED, title: l!("Новое у твоих исполнителей", "New from your artists").into(), hint: l!("Свежие видео исполнителей, на которых ты подписан (за 3 месяца)", "Recent videos of the artists you follow (last 3 months)").into(), cards: None });
+            let yt = self.yt.clone();
+            let off = (gen as usize - 1) * 12;
+            spawn(SLOT_FOLLOWED, Box::new(move || {
+                let v = yt.followed_new(&followed, off, 12, 92);
+                if v.is_empty() { return Err(l!("За последние месяцы у твоих исполнителей ничего нового", "Nothing new from your artists in the last few months").into()); }
+                Ok(v.into_iter().take(30).map(|(_, t)| Card::track(t)).collect())
+            }), self.tx.clone(), ctx.clone());
         }
         self.foryou.rows.push(Row { slot: SLOT_NEW, title: l!("Новинки", "New releases").into(), hint: l!("Новые песни недели на YouTube Music", "New songs of the week on YouTube Music").into(), cards: None });
         let yt = self.yt.clone();
@@ -119,7 +164,13 @@ impl App {
         match r {
             Ok((_, _, tracks)) if tracks.is_empty() => self.toast(l!("Там пусто", "It's empty"), true),
             Ok((name, link, tracks)) if save => {
-                let pid = save_ytm_playlist(&self.store, &link, &name, tracks);
+                // a daily mix has no source to sync with: a plain playlist
+                let pid = if link.is_empty() {
+                    let ids = tracks.iter().map(|t| t.id.clone()).collect();
+                    let mut s = self.store.lock().unwrap();
+                    s.add_tracks(tracks);
+                    s.create_playlist(&name, ids, None).id
+                } else { save_ytm_playlist(&self.store, &link, &name, tracks) };
                 self.toast(lf!("Плейлист «{name}» сохранён", "Playlist “{name}” saved"), false);
                 self.apply(Act::View(View::Playlist(pid)), ctx);
             }
@@ -198,7 +249,7 @@ impl App {
 
     /// A row: title, arrows, covers scrolled sideways.
     #[allow(clippy::too_many_arguments)]
-    fn rec_row(&mut self, ui: &mut egui::Ui, slot: u32, title: &str, hint: &str, cards: Option<&Result<Vec<Card>, String>>, wave: bool, pls: &[(String, String)], acts: &mut Vec<Act>) {
+    pub(crate) fn rec_row(&mut self, ui: &mut egui::Ui, slot: u32, title: &str, hint: &str, cards: Option<&Result<Vec<Card>, String>>, wave: bool, pls: &[(String, String)], acts: &mut Vec<Act>) {
         let tracks: Vec<Track> = cards.and_then(|r| r.as_ref().ok()).map(|v| v.iter().filter_map(|c| if let CardKind::Track(t) = &c.kind { Some((**t).clone()) } else { None }).collect()).unwrap_or_default();
         ui.add_space(18.0);
         ui.horizontal(|ui| {
@@ -252,7 +303,7 @@ impl App {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn rec_card(&mut self, ui: &mut egui::Ui, c: &Card, idx: Option<usize>, tracks: &[Track], cur: Option<&str>, wave: bool, pls: &[(String, String)], acts: &mut Vec<Act>) {
+    pub(crate) fn rec_card(&mut self, ui: &mut egui::Ui, c: &Card, idx: Option<usize>, tracks: &[Track], cur: Option<&str>, wave: bool, pls: &[(String, String)], acts: &mut Vec<Act>) {
         let (r, resp) = ui.allocate_exact_size(Vec2::new(CW, CW + 44.0), Sense::click());
         if !ui.is_rect_visible(r) { return; } // covers off screen aren't loaded
         let cr = Rect::from_min_size(r.min, Vec2::splat(CW));
@@ -278,7 +329,7 @@ impl App {
         }
         if resp.hovered() { ui.painter().rect_stroke(cr, 10, Stroke::new(2.0, th().text), egui::StrokeKind::Outside); }
         ui.painter().text(cr.left_bottom() + Vec2::new(0.0, 8.0), Align2::LEFT_TOP, ellipsize(c.short_title(), CW - 4.0, 13.5), FontId::new(13.5, semi()), if playing { th().accent } else { th().text });
-        let kind = match c.kind { CardKind::Album => l!("Альбом", "Album"), CardKind::Playlist => l!("Плейлист", "Playlist"), CardKind::Track(_) => "" };
+        let kind = match c.kind { CardKind::Album => l!("Альбом", "Album"), CardKind::Playlist => l!("Плейлист", "Playlist"), CardKind::Mix(_) | CardKind::Track(_) => "" };
         let sub = match (kind.is_empty(), c.subtitle.is_empty()) { (true, _) => c.subtitle.clone(), (false, true) => kind.to_string(), (false, false) => format!("{kind} · {}", c.subtitle) };
         ui.painter().text(cr.left_bottom() + Vec2::new(0.0, 27.0), Align2::LEFT_TOP, ellipsize(wavy_core::i18n::tr(&sub), CW - 4.0, 12.0), FontId::proportional(12.0), th().muted);
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if c.subtitle.is_empty() { c.title.clone() } else { format!("{}\n{}", c.title, c.subtitle) });
@@ -308,8 +359,8 @@ impl App {
                 resp.context_menu(|ui| {
                     if ui.button(l!("Слушать", "Play")).clicked() { acts.push(Act::RecOpen(c.clone(), false)); ui.close(); }
                     if ui.button(l!("Сохранить как плейлист", "Save as a playlist")).on_hover_text(l!("Появится в плейлистах, обновляется кнопкой «Синхронизировать»", "Shows up among your playlists; the Sync button updates it")).clicked() { acts.push(Act::RecOpen(c.clone(), true)); ui.close(); }
-                    let url = match c.kind { CardKind::Album => format!("https://music.youtube.com/browse/{}", c.id), _ => format!("https://music.youtube.com/playlist?list={}", c.id) };
-                    if ui.button(l!("Открыть в браузере", "Open in browser")).clicked() { acts.push(Act::OpenUrl(url)); ui.close(); }
+                    let url = match c.kind { CardKind::Album => Some(format!("https://music.youtube.com/browse/{}", c.id)), CardKind::Mix(_) => None, _ => Some(format!("https://music.youtube.com/playlist?list={}", c.id)) };
+                    if let Some(url) = url { if ui.button(l!("Открыть в браузере", "Open in browser")).clicked() { acts.push(Act::OpenUrl(url)); ui.close(); } }
                 });
             }
         }

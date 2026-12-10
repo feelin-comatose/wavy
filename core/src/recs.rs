@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 /// What a card opens: a single track (played in place) or a list of tracks to fetch first.
 #[derive(Clone, Debug, PartialEq)]
-pub enum CardKind { Track(Box<Track>), Album, Playlist }
+pub enum CardKind { Track(Box<Track>), Album, Playlist, /** a daily mix, built already */ Mix(Vec<Track>) }
 
 /// One cover in a row.
 #[derive(Clone, Debug, PartialEq)]
@@ -47,7 +47,7 @@ pub const MOODS: &[(&str, &str)] = &[
     ("Джаз", "jazz"), ("Классика", "classical essentials"), ("Метал", "metal"), ("Лоу-фай", "lofi"), ("K-pop", "k-pop hits"), ("Аниме", "anime songs"),
 ];
 
-fn best(th: &[rustypipe::model::Thumbnail]) -> Option<String> { th.iter().max_by_key(|c| c.width).map(|c| small_cover(&c.url)) }
+pub(crate) fn best(th: &[rustypipe::model::Thumbnail]) -> Option<String> { th.iter().max_by_key(|c| c.width).map(|c| small_cover(&c.url)) }
 
 /// A cover just big enough for a card (~150 px): less to download and decode than the full-size one.
 /// Video frames: the 16:9 one (crops to a square without the black bars of the 4:3 one);
@@ -74,7 +74,7 @@ fn playlist_card(p: rustypipe::model::MusicPlaylistItem) -> Card {
 }
 
 /// Main artist of a track (the first one in "A, B feat. C"), lowercased — so two rows don't come from the same artist.
-fn main_artist(a: &str) -> String {
+pub fn main_artist(a: &str) -> String {
     let a = a.to_lowercase();
     let cut = [",", "&", " feat", " ft.", " x ", " и "].iter().filter_map(|s| a.find(s)).min().unwrap_or(a.len());
     a[..cut].trim().to_string()
@@ -115,6 +115,75 @@ pub fn seeds(lib: &Library, now: u64, n: usize, salt: u64) -> Vec<Track> {
         out.push(t.clone());
         if out.len() >= n { break; }
     }
+    out
+}
+
+/// One daily mix: built around an artist the user plays a lot.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MixSeed {
+    /// the artist, as written in the tags
+    pub artist: String,
+    /// today's seed song for the radio (one of the artist's, rotating daily)
+    pub seed: Track,
+    /// the artist's songs in the library, most played first
+    pub local: Vec<String>,
+}
+
+/// Seeds for up to `n` daily mixes: the artists played most over the last 90 days (then all time,
+/// then likes), one mix each. They change once a day: the set rotates through the top artists and
+/// each mix starts from another of the artist's songs. Anime, radio and podcasts aside.
+pub fn daily_mix_seeds(lib: &Library, now: u64, n: usize) -> Vec<MixSeed> {
+    const DAYS90: u64 = 90 * 86_400_000;
+    let day = now / 86_400_000;
+    let ok = |id: &str| lib.tracks.get(id).filter(|t| t.anime.is_none() && t.kind != "radio" && t.kind != "podcast" && !t.title.trim().is_empty());
+    // song score: recent plays count most, then all-time plays, then a like
+    let mut song: HashMap<&str, u64> = HashMap::new();
+    for (id, at) in &lib.history { if *at + DAYS90 >= now && ok(id).is_some() { *song.entry(id.as_str()).or_default() += 10; } }
+    for (id, p) in &lib.plays { if ok(id).is_some() { *song.entry(id.as_str()).or_default() += *p as u64; } }
+    for id in &lib.liked { if ok(id).is_some() { *song.entry(id.as_str()).or_default() += 3; } }
+    // artist score and songs
+    let mut by: HashMap<String, (u64, Vec<(&str, u64)>)> = HashMap::new();
+    for (id, sc) in &song {
+        let t = ok(id).unwrap();
+        let a = main_artist(&t.artist);
+        if a.is_empty() || a == "youtube" { continue; }
+        let e = by.entry(a).or_default();
+        e.0 += sc;
+        e.1.push((id, *sc));
+    }
+    let mut top: Vec<(String, (u64, Vec<(&str, u64)>))> = by.into_iter().filter(|(_, v)| v.0 >= 3).collect();
+    top.sort_by(|a, b| b.1.0.cmp(&a.1.0).then(a.0.cmp(&b.0)));
+    top.truncate(n * 2);
+    if top.is_empty() { return Vec::new(); }
+    // today's set: the top n, shifted by one artist a day so the mixes change
+    let k = (day as usize) % top.len();
+    let mut picked: Vec<usize> = (0..top.len()).map(|i| (i + k) % top.len()).take(n).collect();
+    picked.sort();
+    picked.into_iter().map(|i| {
+        let (_, (_, songs)) = &top[i];
+        let mut songs = songs.clone();
+        songs.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        let local: Vec<String> = songs.iter().map(|s| s.0.to_string()).collect();
+        let seed = ok(&local[(day as usize) % local.len().min(5)]).unwrap().clone();
+        // the artist as written (the cut of the tag field)
+        let artist = crate::artist::lookup_name(&seed.artist);
+        MixSeed { artist, seed, local }
+    }).collect()
+}
+
+/// A daily mix: the artist's own songs and familiar ones mixed into similar songs from the radio,
+/// one familiar song after every two new ones.
+pub fn daily_mix(local: &[Track], radio: Vec<Track>, n: usize) -> Vec<Track> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let (mut l, mut r) = (local.iter(), radio.into_iter());
+    loop {
+        let mut added = false;
+        for _ in 0..2 { if let Some(t) = r.by_ref().find(|t| seen.insert(t.id.clone())) { out.push(t); added = true; } }
+        if let Some(t) = l.by_ref().find(|t| seen.insert(t.id.clone())) { out.push(t.clone()); added = true; }
+        if !added || out.len() >= n { break; }
+    }
+    out.truncate(n);
     out
 }
 
@@ -219,7 +288,7 @@ impl YouTube {
         Ok(if ru { q.lang(rustypipe::param::Language::Ru).country(rustypipe::param::Country::Ru) } else { q })
     }
 
-    fn browse(&self, ru: bool, body: serde_json::Value) -> Result<serde_json::Value, String> {
+    pub(crate) fn browse(&self, ru: bool, body: serde_json::Value) -> Result<serde_json::Value, String> {
         let q = self.ytm_query(ru)?;
         let txt = rt().block_on(q.raw(rustypipe::client::ClientType::DesktopMusic, "browse", &body)).map_err(|e| format!("YouTube Music: {e}"))?;
         serde_json::from_str(&txt).map_err(|e| format!("YouTube Music: {e}"))
@@ -291,6 +360,8 @@ impl YouTube {
         let link = |id: &str| format!("https://music.youtube.com/playlist?list={id}");
         match &card.kind {
             CardKind::Track(t) => Ok((t.title.clone(), t.url.clone().unwrap_or_default(), vec![(**t).clone()])),
+            // no link: saving makes a plain playlist
+            CardKind::Mix(v) => Ok((card.title.clone(), String::new(), v.clone())),
             CardKind::Album => {
                 let a = rt().block_on(rp.query().music_album(&card.id)).map_err(|e| format!("YouTube Music: {e}"))?;
                 let cover = best(&a.cover);
@@ -328,6 +399,35 @@ mod tests {
     fn t(id: &str, artist: &str) -> Track {
         Track { id: id.into(), kind: "youtube".into(), path: None, video_id: Some(id.into()), url: None, title: id.into(), artist: artist.into(),
             album: String::new(), duration: 0.0, cover: None, added_at: 0, video: false, anime: None, episode: None }
+    }
+
+    #[test]
+    fn daily_mixes() {
+        let t = |id: &str, artist: &str| Track { id: id.into(), kind: "youtube".into(), path: None, video_id: Some(id.into()), url: None, title: id.into(), artist: artist.into(),
+            album: String::new(), duration: 0.0, cover: None, added_at: 0, video: false, anime: None, episode: None };
+        let mut lib = Library::default();
+        for (id, a) in [("a1", "Alpha"), ("a2", "Alpha feat. X"), ("b1", "Beta"), ("c1", "Gamma"), ("d1", "Delta")] { lib.tracks.insert(id.into(), t(id, a)); }
+        let now = 1000 * 86_400_000;
+        lib.plays.insert("a1".into(), 9);
+        lib.plays.insert("a2".into(), 4);
+        lib.plays.insert("b1".into(), 5);
+        lib.history.push(("c1".into(), now - 1000)); // one recent play outweighs old plays
+        lib.plays.insert("d1".into(), 1); // too little to make a mix
+        let m = daily_mix_seeds(&lib, now, 2);
+        assert_eq!(m.len(), 2);
+        let all: Vec<&str> = m.iter().map(|x| x.artist.as_str()).collect();
+        assert!(!all.contains(&"Delta"));
+        // the next day has another set (rotation) — over three days every top artist shows up
+        let mut seen: HashSet<String> = HashSet::new();
+        for d in 0..3 { for x in daily_mix_seeds(&lib, now + d * 86_400_000, 2) { seen.insert(x.artist); } }
+        assert_eq!(seen, ["Alpha", "Beta", "Gamma"].iter().map(|s| s.to_string()).collect());
+        let alpha = daily_mix_seeds(&lib, now, 3).into_iter().find(|x| x.artist == "Alpha").unwrap();
+        assert_eq!(alpha.local, vec!["a1", "a2"]);
+        // mixing: two new, one familiar; no repeats
+        let local = vec![t("a1", "Alpha"), t("a2", "Alpha")];
+        let radio = vec![t("r1", "R"), t("r2", "R"), t("a1", "Alpha"), t("r3", "R"), t("r4", "R")];
+        let ids: Vec<String> = daily_mix(&local, radio, 10).into_iter().map(|t| t.id).collect();
+        assert_eq!(ids, vec!["r1", "r2", "a1", "r3", "r4", "a2"]);
     }
 
     #[test]

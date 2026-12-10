@@ -45,6 +45,7 @@ Every push to `main` runs `.github/workflows/release.yml`. It runs `wavy-core` t
   - `youtube.rs`: yt-dlp + rustypipe.
   - `ytaccount.rs`: YouTube Music account via cookies, "My wave".
   - `recs.rs`: the "For you" tab's data (seed tracks from the listening history, similar songs, new releases, charts, mood playlists). New releases and charts are parsed from raw YouTube Music pages (`two_row_cards`): rustypipe's `music_new_albums`/`music_genres`/`music_charts` broke when YouTube dropped those pages. Manual check: `core/examples/recs_check.rs`. UI: `native/src/foryou.rs`.
+  - `artist.rs`: artist pages (top songs, albums, "Fans also like", artist radio), followed artists' new uploads. Without an account YouTube Music's artist page often lacks albums and similar artists, so those fall back to the artist's own "full album" playlists and to the artists heard in the radio of their top song; new uploads come from a date-sorted YouTube search kept to the artist's own channels. Manual checks: `core/examples/artist_check.rs`, `new_check.rs`. UI: `native/src/artist.rs`. Daily mixes (`daily_mix_seeds`, `daily_mix`) are in `recs.rs`.
   - `spotify.rs`: Spotify list → YouTube matching.
   - `stream.rs`: progressive chunked download into the cache.
   - `anime.rs` / `media.rs`: episode filename parsing, MKV tracks and subtitles.

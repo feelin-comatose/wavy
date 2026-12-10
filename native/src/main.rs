@@ -21,6 +21,7 @@ mod foryou;
 mod albums;
 mod prefs;
 mod docs;
+mod artist;
 use theme::p as th;
 
 use eframe::egui::{self, Align, Align2, Color32, ColorImage, CornerRadius, FontId, Id, Layout, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, TextureOptions, Vec2};
@@ -49,7 +50,7 @@ fn openings() -> &'static str { l!("Опенинги", "Openings") }
 enum Sleep { At(Instant), EndOfTrack }
 
 #[derive(Clone, PartialEq)]
-enum View { Library, Albums, Album(String), Liked, Stats, Playlist(String), Search, ForYou, Anime, AnimeTitle(String), Smart(String), Docs(String) }
+enum View { Library, Albums, Album(String), Artists, /** "UC…" channel id or "?Name" (artist.rs) */ Artist(String), Liked, Stats, Playlist(String), Search, ForYou, Anime, AnimeTitle(String), Smart(String), Docs(String) }
 
 #[derive(Clone)]
 enum ShazamState { Listening, Found(Found), NotFound, Error(String), Adding }
@@ -74,6 +75,9 @@ enum Bg {
     Search(Result<Vec<Track>, String>),
     /// albums found on YouTube Music for a search (the query, cards)
     SearchAlbums(String, Result<Vec<wavy_core::recs::Card>, String>),
+    /// artists and playlists found on YouTube Music for a search (the query, results)
+    SearchArtists(String, Result<Vec<wavy_core::artist::ArtistRef>, String>),
+    SearchPlaylists(String, Result<Vec<wavy_core::recs::Card>, String>),
     Ready { token: u64, path: PathBuf },
     /// the track's video is gone from YouTube or became 18+ — found the same track in another video (bool: 18+)
     Replaced(Track, bool),
@@ -115,6 +119,11 @@ enum Bg {
     Rec(u64, u32, Result<Vec<wavy_core::recs::Card>, String>),
     RecMood(u64, usize, Result<Vec<wavy_core::recs::Card>, String>),
     RecOpened(String, bool, Result<(String, String, Vec<Track>), String>),
+    /// artist page loaded (its key) / the artist's radio
+    Artist(String, Result<wavy_core::artist::Artist, String>),
+    ArtistRadio(Result<Vec<Track>, String>),
+    /// followed artists' uploads of the last two weeks (published ms, track)
+    Releases(Vec<(u64, Track)>),
     /// Last.fm: sign-in page (token, link) / sign-in finished
     LastfmBegin(Result<(String, String), String>),
     LastfmDone(Result<wavy_core::lastfm::Account, String>),
@@ -211,6 +220,8 @@ enum Act {
     MoveQueue(usize, usize),
     WhatsNew(u32, u32), ToggleMini, ShowWindow, Quit,
     EditTrack(String, String, String, String), TrackCover(String), MergeDupes(Vec<Vec<String>>), SetFolder(String, Option<String>), Radio(String),
+    /// artist page (artist.rs): open by channel id or "?Name" / play the artist's radio / follow or unfollow
+    Artist(String), ArtistRadio, Follow(wavy_core::artist::ArtistRef, bool),
 }
 
 struct App {
@@ -233,6 +244,11 @@ struct App {
     results: Vec<Track>,
     /// albums found by the last search (YouTube Music)
     album_results: Vec<wavy_core::recs::Card>,
+    /// the rest of the search page: artists, playlists (YouTube Music) and library matches (track ids)
+    artist_results: Vec<wavy_core::artist::ArtistRef>,
+    playlist_results: Vec<wavy_core::recs::Card>,
+    local_results: Vec<String>,
+    search_all_local: bool,
     selected: HashSet<String>,
     last_clicked: Option<String>,
 
@@ -343,6 +359,7 @@ struct App {
     wave_busy: bool,
     /// "For you" tab
     foryou: foryou::ForYou,
+    artist: artist::ArtistPage,
     /// Last.fm: who has already been sent "now playing", what's already scrobbled, when playback started (s), sign-in token
     lfm_np: Option<String>,
     lfm_done: Option<String>,
@@ -377,6 +394,8 @@ struct App {
     undo: Option<(wavy_core::store::Removed, String, Instant)>,
     /// watched folders: when they were last checked, and whether a scan is running
     watch_checked: Instant,
+    /// followed artists' new uploads: last check (every 6 hours, the first a minute after launch), running
+    releases_checked: Instant, releases_busy: bool,
     watch_busy: Arc<std::sync::atomic::AtomicBool>,
     /// internet radio playing now: track id, station buffer, last song title shown
     station: Option<(String, wavy_core::radio::Radio, String)>,
@@ -451,7 +470,7 @@ impl App {
             discord, discord_status: Default::default(), overlay, audio,
             thumbs: thumbs::Thumbs::new(&ctx),
             tx, rx, covers: dir.join("covers"), cache,
-            view: View::Library, filter: String::new(), search_q: String::new(), searching: false, results: vec![], album_results: vec![],
+            view: View::Library, filter: String::new(), search_q: String::new(), searching: false, results: vec![], album_results: vec![], artist_results: vec![], playlist_results: vec![], local_results: vec![], search_all_local: false,
             selected: HashSet::new(), last_clicked: None,
             queue: vec![], qi: 0, unshuffled: None, current: None, token: 0, loading: false, errors_in_row: 0, pending_next: false, seek_drag: None,
             last_pushed: (None, false), pushed_clock: (0.0, false, Instant::now()), shown_at: Instant::now(),
@@ -460,7 +479,7 @@ impl App {
             show_video: false, fullscreen: false, video: None, video_loading: None, video_dl: None, video_error: None, upd: None, upd_checked: None, started: Instant::now(), pre_fullscreen: None, restore_window: None,
             _hotkeys: hotkeys, hk_rx, hk_keys, hk_capture: None,
             media_info: None, audio_sel: 0, sub_sel: None, watched_mark: None,
-            ff, reload_after_ff: false, exporting: false, cut_retries: None, counted: None, drag_ids: None, drop_at: None, hover_row: None, drag_queue: None, muted_vol: 0.0, focus_filter: false, quitting: false, sleep: None, radio: Vec::new(), show_lyrics: false, lyrics: None, lyrics_line: None, stats_period: 0, skips: None, auto_skipped: HashSet::new(), next_ep: None, stay_ep: None, shiki_code: String::new(), twitch: None, sr_tx, sr_rx, skip_vote: Default::default(), remote: { let (t, r) = channel(); (Default::default(), Default::default(), t, r) }, reward_bind: false, themes_busy: None, palette: None, docs_anchor: None, sound_open: false, acc: AccState::Off, google_login: None, wave_on: false, wave_busy: false, foryou: Default::default(), lfm_np: None, lfm_done: None, lfm_started: 0, lfm_token: None, twitch_device: None, sr_last: Default::default(), sr_by: HashMap::new(), cache_size: None, cache_trimmed: Instant::now() - Duration::from_secs(3600), cache_counting: false, wifi: None, xfaded: None, tray: None, instance: None, cjk_loaded: false, cjk_check: Instant::now() - Duration::from_secs(60), api_rx, addon_list: Vec::new(), addon_run: Default::default(), api_token, api_pushed: Instant::now(), devices: None, undo: None, watch_checked: Instant::now() - Duration::from_secs(290), watch_busy: Default::default(), station: None, radio_retry: None, lb_input: String::new(), lb_busy: false, spectrum: viz::Spectrum::new(32), al_input: String::new(), al_busy: false, sub_form: Default::default(), romaji: None, bg_tex: None,
+            ff, reload_after_ff: false, exporting: false, cut_retries: None, counted: None, drag_ids: None, drop_at: None, hover_row: None, drag_queue: None, muted_vol: 0.0, focus_filter: false, quitting: false, sleep: None, radio: Vec::new(), show_lyrics: false, lyrics: None, lyrics_line: None, stats_period: 0, skips: None, auto_skipped: HashSet::new(), next_ep: None, stay_ep: None, shiki_code: String::new(), twitch: None, sr_tx, sr_rx, skip_vote: Default::default(), remote: { let (t, r) = channel(); (Default::default(), Default::default(), t, r) }, reward_bind: false, themes_busy: None, palette: None, docs_anchor: None, sound_open: false, acc: AccState::Off, google_login: None, wave_on: false, wave_busy: false, foryou: Default::default(), artist: Default::default(), lfm_np: None, lfm_done: None, lfm_started: 0, lfm_token: None, twitch_device: None, sr_last: Default::default(), sr_by: HashMap::new(), cache_size: None, cache_trimmed: Instant::now() - Duration::from_secs(3600), cache_counting: false, wifi: None, xfaded: None, tray: None, instance: None, cjk_loaded: false, cjk_check: Instant::now() - Duration::from_secs(60), api_rx, addon_list: Vec::new(), addon_run: Default::default(), api_token, api_pushed: Instant::now(), devices: None, undo: None, watch_checked: Instant::now() - Duration::from_secs(290), releases_checked: Instant::now() - Duration::from_secs(6 * 3600 - 60), releases_busy: false, watch_busy: Default::default(), station: None, radio_retry: None, lb_input: String::new(), lb_busy: false, spectrum: viz::Spectrum::new(32), al_input: String::new(), al_busy: false, sub_form: Default::default(), romaji: None, bg_tex: None,
         };
         app.fix_episode_numbers();
         if s.yt_account && !s.yt_cookies.is_empty() { app.connect_account(&cc.egui_ctx); }
@@ -472,7 +491,7 @@ impl App {
             if s.last_build != Some(cur) { app.store.lock().unwrap().patch_settings(&json!({"lastBuild": cur})); }
         }
         app.view = match s.look.start_view.as_str() {
-            "albums" => View::Albums, "liked" => View::Liked, "recap" => View::Stats, "search" => View::Search,
+            "albums" => View::Albums, "artists" => View::Artists, "liked" => View::Liked, "recap" => View::Stats, "search" => View::Search,
             "foryou" => View::ForYou, "anime" => View::Anime, _ => View::Library,
         };
         app.restore_session(&ctx);
@@ -569,7 +588,7 @@ impl App {
             View::Liked => s.lib.liked.iter().filter(|t| s.lib.tracks.contains_key(*t)).cloned().collect(),
             View::Playlist(id) => s.lib.playlists.iter().find(|p| &p.id == id).map(|p| p.track_ids.iter().filter(|t| s.lib.tracks.contains_key(*t)).cloned().collect()).unwrap_or_default(),
             View::Search => return self.results.iter().map(|t| t.id.clone()).collect(),
-            View::Anime | View::AnimeTitle(_) | View::Stats | View::ForYou | View::Albums | View::Docs(_) => return vec![],
+            View::Anime | View::AnimeTitle(_) | View::Stats | View::ForYou | View::Albums | View::Docs(_) | View::Artists | View::Artist(_) => return vec![],
             // album order (track numbers), only filtered
             View::Album(key) => {
                 let q = self.filter.trim().to_lowercase();
@@ -970,7 +989,16 @@ impl App {
                 self.searching = true;
                 let (yt, tx, c) = (self.yt.clone(), self.tx.clone(), ctx.clone());
                 self.album_results.clear();
+                self.playlist_results.clear();
                 self.search_q = q.clone(); // the palette searches too: the box shows what was searched
+                // the library first (instant), then artists and playlists from YouTube Music
+                self.local_results = self.store.lock().unwrap().search_local(&q, 50);
+                self.artist_results = { let s = self.store.lock().unwrap(); wavy_core::artist::library_artists(&s.lib) }.into_iter()
+                    .filter(|(n, _)| search_hit(n, &q)).take(4).map(|(n, _)| wavy_core::artist::ArtistRef { id: String::new(), name: n, avatar: None }).collect();
+                let (yt3, tx3, c3, q3) = (self.yt.clone(), self.tx.clone(), ctx.clone(), q.clone());
+                std::thread::spawn(move || { let r = yt3.search_artists(&q3, 8); let _ = tx3.send(Bg::SearchArtists(q3, r)); c3.request_repaint(); });
+                let (yt4, tx4, c4, q4, ru) = (self.yt.clone(), self.tx.clone(), ctx.clone(), q.clone(), !wavy_core::i18n::en());
+                std::thread::spawn(move || { let r = yt4.mood_playlists(&q4, ru); let _ = tx4.send(Bg::SearchPlaylists(q4, r)); c4.request_repaint(); });
                 let (yt2, tx2, c2, q2) = (self.yt.clone(), self.tx.clone(), ctx.clone(), q.clone());
                 std::thread::spawn(move || { let r = yt2.search_albums(&q2, 12); let _ = tx2.send(Bg::SearchAlbums(q2, r)); c2.request_repaint(); });
                 std::thread::spawn(move || { let _ = tx.send(Bg::Search(yt.search(&q, 25))); c.request_repaint(); });
@@ -1125,6 +1153,15 @@ impl App {
             }
             Act::MergeDupes(groups) => { let n = self.store.lock().unwrap().merge_duplicates(&groups); self.toast(lf!("Убрано дублей: {n}", "Duplicates removed: {n}"), false); }
             Act::SetFolder(id, f) => self.store.lock().unwrap().set_folder(&id, f),
+            Act::Artist(key) => { self.selected.clear(); self.filter.clear(); self.artist_open(key, ctx); }
+            Act::Follow(a, on) => self.follow(a, on),
+            Act::ArtistRadio => {
+                let Some(Ok(a)) = self.artist.data.clone() else { return };
+                if self.artist.radio_busy { return; }
+                self.artist.radio_busy = true;
+                let (yt, tx, c) = (self.yt.clone(), self.tx.clone(), ctx.clone());
+                std::thread::spawn(move || { let _ = tx.send(Bg::ArtistRadio(yt.artist_radio(&a))); c.request_repaint(); });
+            }
             Act::Radio(id) => {
                 let Some(t) = self.track(&id) else { return };
                 let Some(vid) = t.video_id.clone() else { self.toast(l!("Радио работает для треков с YouTube", "Radio works for YouTube tracks"), true); return };
@@ -1813,6 +1850,13 @@ impl App {
                 }
                 // albums are extra: a failed album search stays quiet (tracks still show), a stale one is dropped
                 Bg::SearchAlbums(q, r) => if q == self.search_q.trim() { self.album_results = r.unwrap_or_default(); },
+                Bg::SearchArtists(q, r) => if q == self.search_q.trim() {
+                    // YouTube Music's artists, then the library's ones it didn't find
+                    let mut v = r.unwrap_or_default();
+                    for a in std::mem::take(&mut self.artist_results) { if !v.iter().any(|x| wavy_core::artist::same_name(&x.name, &a.name)) { v.push(a); } }
+                    self.artist_results = v;
+                },
+                Bg::SearchPlaylists(q, r) => if q == self.search_q.trim() { self.playlist_results = r.unwrap_or_default(); },
                 Bg::CookiesFailed(e) => self.toast(lf!("Куки браузера не сработали: {}", "Browser cookies didn't work: {}", cookie_hint(&e)), true),
                 Bg::Replaced(t, age) => {
                     // remember the new video in the library (same id — playlists untouched)
@@ -1923,6 +1967,16 @@ impl App {
                 Bg::Rec(gen, slot, r) => self.foryou_row_done(gen, slot, r),
                 Bg::RecMood(gen, i, r) => self.foryou_mood_done(gen, i, r),
                 Bg::RecOpened(id, save, r) => self.foryou_opened(id, save, r, ctx),
+                Bg::Artist(key, r) => self.artist_loaded(key, r),
+                Bg::Releases(v) => self.releases_found(v),
+                Bg::ArtistRadio(r) => {
+                    self.artist.radio_busy = false;
+                    match r {
+                        Ok(v) if !v.is_empty() => self.apply(Act::RecPlay(v, 0, false), ctx),
+                        Ok(_) => self.toast(l!("Радио пустое", "The radio is empty"), true),
+                        Err(e) => self.toast(e, true),
+                    }
+                }
                 Bg::Wave(r, more) => {
                     self.wave_busy = false;
                     match r {
@@ -2323,10 +2377,11 @@ impl App {
         let look = self.settings().look;
         if nav(ui, l!("\u{E340}  Библиотека", "\u{E340}  Library"), self.view == View::Library, None).clicked() { acts.push(Act::View(View::Library)); }
         if !look.hidden("albums") && nav(ui, l!("\u{ECAC}  Альбомы", "\u{ECAC}  Albums"), matches!(self.view, View::Albums | View::Album(_)), None).clicked() { acts.push(Act::View(View::Albums)); }
+        if !look.hidden("artists") && nav(ui, l!("\u{E4C2}  Исполнители", "\u{E4C2}  Artists"), matches!(self.view, View::Artists | View::Artist(_)), None).on_hover_text(l!("Подписки и исполнители твоей библиотеки", "Artists you follow and the artists in your library")).clicked() { acts.push(Act::View(View::Artists)); }
         let n_liked = { let s = self.store.lock().unwrap(); s.lib.liked.iter().filter(|t| s.lib.tracks.contains_key(*t)).count() };
         if !look.hidden("liked") && nav(ui, l!("\u{E2A8}  Любимое", "\u{E2A8}  Liked"), self.view == View::Liked, (n_liked > 0).then_some(n_liked)).clicked() { acts.push(Act::View(View::Liked)); }
         if !look.hidden("recap") && nav(ui, l!("\u{E150}  Итоги", "\u{E150}  Recap"), self.view == View::Stats, None).clicked() { acts.push(Act::View(View::Stats)); }
-        if !look.hidden("search") && nav(ui, l!("\u{E30C}  Поиск на YouTube", "\u{E30C}  Search YouTube"), self.view == View::Search, None).clicked() { acts.push(Act::View(View::Search)); }
+        if !look.hidden("search") && nav(ui, l!("\u{E30C}  Поиск", "\u{E30C}  Search"), self.view == View::Search, None).on_hover_text(l!("Библиотека, YouTube и YouTube Music: песни, исполнители, альбомы, плейлисты", "Your library, YouTube and YouTube Music: songs, artists, albums, playlists")).clicked() { acts.push(Act::View(View::Search)); }
         if !look.hidden("foryou") && nav(ui, l!("\u{E6A2}  Для тебя", "\u{E6A2}  For you"), self.view == View::ForYou, None).on_hover_text(l!("Рекомендации: похожее на то, что ты слушаешь, новинки и чарты", "Recommendations: similar to what you listen to, new releases and charts")).clicked() { acts.push(Act::View(View::ForYou)); }
         let n_anime = self.store.lock().unwrap().lib.anime.len();
         if !look.hidden("anime") && nav(ui, l!("\u{E754}  Аниме", "\u{E754}  Anime"), matches!(self.view, View::Anime | View::AnimeTitle(_)), (n_anime > 0).then_some(n_anime)).clicked() { acts.push(Act::View(View::Anime)); }
@@ -2400,10 +2455,11 @@ impl App {
                 View::Liked => (l!("КОЛЛЕКЦИЯ", "COLLECTION"), l!("Любимое", "Liked").to_string(), None),
                 View::Smart(r) => (l!("УМНЫЙ ПЛЕЙЛИСТ", "SMART PLAYLIST"), wavy_core::store::SMART.iter().find(|x| x.0 == r).map(|x| wavy_core::i18n::tr(x.1).to_string()).unwrap_or_default(), None),
                 View::Stats => (l!("ТВОЯ МУЗЫКА", "YOUR MUSIC"), l!("Итоги", "Recap").to_string(), None),
-                View::Search => ("YOUTUBE", l!("Поиск", "Search").to_string(), None),
+                View::Search => (l!("БИБЛИОТЕКА · YOUTUBE", "LIBRARY · YOUTUBE"), l!("Поиск", "Search").to_string(), None),
                 View::ForYou => ("YOUTUBE MUSIC", l!("Для тебя", "For you").to_string(), None),
                 View::Anime | View::AnimeTitle(_) => (l!("АНИМЕ", "ANIME"), l!("Аниме", "Anime").to_string(), None),
                 View::Docs(_) => ("WAVY", l!("Справка", "Help").to_string(), None),
+                View::Artists | View::Artist(_) => (l!("ИСПОЛНИТЕЛЬ", "ARTIST"), String::new(), None),
                 View::Playlist(id) => {
                     let p = s.lib.playlists.iter().find(|p| &p.id == id).cloned();
                     (if p.as_ref().is_some_and(|p| p.is_remote()) { l!("ПЛЕЙЛИСТ · ИМПОРТ", "PLAYLIST · IMPORT") } else { l!("ПЛЕЙЛИСТ", "PLAYLIST") }, p.as_ref().map(|p| p.name.clone()).unwrap_or_default(), p)
@@ -2446,7 +2502,7 @@ impl App {
                 } else { ui.label(RichText::new(eyebrow).size(11.0).color(th().muted)); }
                 ui.label(RichText::new(&title).size(34.0).family(bold()).color(th().text));
                 if let Some(a) = &album { ui.label(RichText::new(if a.artist.is_empty() { l!("Разные исполнители", "Various artists") } else { wavy_core::i18n::tr(&a.artist) }).size(15.0).color(th().text)); }
-                if self.view == View::Search { ui.label(RichText::new(l!("Ищи треки и добавляй в библиотеку или в плейлист", "Search for tracks and add them to the library or a playlist")).color(th().muted)); }
+                if self.view == View::Search { ui.label(RichText::new(l!("Песни, исполнители, альбомы и плейлисты — в твоей библиотеке и на YouTube", "Songs, artists, albums and playlists — in your library and on YouTube")).color(th().muted)); }
                 else { ui.label(RichText::new(lf!("{} трек(ов) · {}", "{} track(s) · {}", ids.len(), fmt_time(total))).color(th().muted)); }
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
@@ -2497,13 +2553,15 @@ impl App {
             View::Albums => return self.albums_grid(ui, acts),
             View::AnimeTitle(id) => return self.anime_page(ui, &id, acts),
             View::Docs(p) => return self.docs_page(ui, &p, acts),
+            View::Artists => return self.artists_page(ui, acts),
+            View::Artist(_) => return self.artist_page(ui, acts),
             _ => {}
         }
         let ids = self.list_ids();
         self.header(ui, &ids, acts);
         if self.view == View::Search {
             ui.horizontal(|ui| {
-                let r = ui.add(egui::TextEdit::singleline(&mut self.search_q).hint_text(l!("Найти трек на YouTube… или вставь ссылку", "Find a track on YouTube… or paste a link")).desired_width(480.0).margin(egui::Margin::symmetric(12, 8)));
+                let r = ui.add(egui::TextEdit::singleline(&mut self.search_q).hint_text(l!("Песня, исполнитель, альбом… или вставь ссылку", "A song, an artist, an album… or paste a link")).desired_width(480.0).margin(egui::Margin::symmetric(12, 8)));
                 let go = pill(ui, if self.searching { l!("Ищу…", "Searching…") } else { l!("Искать", "Search") }, true).clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                 if go && !self.search_q.trim().is_empty() {
                     let q = self.search_q.trim().to_string();
@@ -2841,7 +2899,7 @@ impl App {
     }
 
     fn search_results(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
-        if self.results.is_empty() && self.album_results.is_empty() {
+        if self.results.is_empty() && self.album_results.is_empty() && self.artist_results.is_empty() && self.local_results.is_empty() && self.playlist_results.is_empty() {
             ui.add_space(50.0);
             ui.vertical_centered(|ui| {
                 ui.label(RichText::new(if self.searching { l!("Ищу…", "Searching…") } else { l!("Найди что-нибудь", "Find something") }).size(22.0).family(bold()).color(th().text));
@@ -2854,14 +2912,32 @@ impl App {
         let pls: Vec<(String, String)> = self.store.lock().unwrap().lib.playlists.iter().map(|p| (p.id.clone(), p.name.clone())).collect();
         let cur = self.current.as_ref().map(|t| t.id.clone());
         let albums = self.album_results.clone();
+        let (artists, playlists, local) = (self.artist_results.clone(), self.playlist_results.clone(), self.local_results.clone());
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            if !artists.is_empty() { self.artist_row(ui, 300, l!("Исполнители", "Artists"), &artists, acts); ui.add_space(14.0); }
+            if !local.is_empty() {
+                ui.label(RichText::new(lf!("В твоей библиотеке · {}", "In your library · {}", local.len())).size(19.0).family(bold()).color(th().text));
+                ui.add_space(6.0);
+                let n = if self.search_all_local { local.len() } else { local.len().min(5) };
+                let tracks: Vec<Track> = local[..n].iter().filter_map(|i| self.track(i)).collect();
+                self.artist_songs(ui, &tracks, true, acts);
+                if local.len() > 5 && ui.link(RichText::new(if self.search_all_local { l!("Свернуть", "Show less") } else { l!("Показать все", "Show all") }).color(th().muted)).clicked() { self.search_all_local = !self.search_all_local; }
+                ui.add_space(14.0);
+            }
             if !albums.is_empty() {
                 ui.label(RichText::new(l!("Альбомы", "Albums")).size(19.0).family(bold()).color(th().text));
                 ui.add_space(8.0);
                 self.album_results_row(ui, &albums, acts);
                 ui.add_space(14.0);
-                if !results.is_empty() { ui.label(RichText::new(l!("Треки", "Tracks")).size(19.0).family(bold()).color(th().text)); ui.add_space(6.0); }
             }
+            if !playlists.is_empty() {
+                ui.label(RichText::new(l!("Плейлисты", "Playlists")).size(19.0).family(bold()).color(th().text));
+                ui.add_space(8.0);
+                self.album_results_row(ui, &playlists, acts);
+                ui.add_space(14.0);
+            }
+            if !results.is_empty() { ui.label(RichText::new(l!("Песни на YouTube", "Songs on YouTube")).size(19.0).family(bold()).color(th().text)); ui.add_space(6.0); }
+            else if self.searching { ui.horizontal(|ui| { ui.spinner(); ui.label(RichText::new(l!("Ищу на YouTube…", "Searching YouTube…")).color(th().muted)); }); }
             for (i, t) in results.iter().enumerate() {
                 let in_lib = self.store.lock().unwrap().lib.tracks.contains_key(&t.id);
                 let r = ui.horizontal(|ui| {
@@ -2915,7 +2991,10 @@ impl App {
                             if viz { ui.set_max_width((ui.available_width() - 60.0).max(40.0)); }
                             ui.add_space(8.0);
                             ui.add(egui::Label::new(RichText::new(&t.title).family(semi()).color(th().text)).truncate());
-                            ui.add(egui::Label::new(RichText::new(if self.loading { l!("загрузка…", "loading…").to_string() } else if self.audio.buffering() { l!("буферизация…", "buffering…").to_string() } else { wavy_core::i18n::tr(&t.artist).to_string() }).color(th().muted).size(12.5)).truncate());
+                            let artist_link = !self.loading && !self.audio.buffering() && artist_linkable(&t);
+                            let r = ui.add(egui::Label::new(RichText::new(if self.loading { l!("загрузка…", "loading…").to_string() } else if self.audio.buffering() { l!("буферизация…", "buffering…").to_string() } else { wavy_core::i18n::tr(&t.artist).to_string() }).color(th().muted).size(12.5)).truncate().sense(if artist_link { Sense::click() } else { Sense::hover() }));
+                            if artist_link && r.hovered() { ui.painter().hline(r.rect.x_range(), r.rect.bottom(), Stroke::new(1.0, th().muted)); }
+                            if artist_link && r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(l!("Страница исполнителя", "Artist page")).clicked() { acts.push(Act::Artist(artist::by_name(&t.artist))); }
                         });
                         if viz {
                             ui.add_space(6.0);
@@ -3276,6 +3355,7 @@ impl App {
         if !self.queue.is_empty() { add("\u{E6AA}", l!("Сохранить очередь как плейлист", "Save the queue as a playlist"), "", "queue playlist save очередь плейлист сохранить", Cmd::Act(self.save_queue_act())); }
         add("\u{E422}", l!("Перемешать", "Shuffle"), "S", "shuffle", Cmd::Act(Act::Shuffle));
         add("\u{E3E8}", l!("Справка: все настройки", "Help: every setting"), "F1", "help docs guide справка помощь описание настройки", Cmd::Act(Act::Docs("customization.md".into())));
+        add("\u{E4C2}", l!("Исполнители", "Artists"), "", "artists исполнители подписки following artist", Cmd::Act(Act::View(View::Artists)));
         add("\u{E3E8}", l!("Справка: перемешивание", "Help: shuffle"), "", "help docs shuffle справка перемешивание", Cmd::Act(Act::Docs("shuffle.md".into())));
         add("\u{E40E}", l!("Повтор", "Repeat"), "R", "repeat", Cmd::Act(Act::Repeat));
         add("\u{E1D8}", l!("Звук: эквалайзер, скорость, кроссфейд", "Sound: equalizer, speed, crossfade"), "", "eq эквалайзер nightcore скорость громкость нормализация", Cmd::Sound);
@@ -3308,7 +3388,7 @@ impl App {
                     if fits(&t.title, &t.artist) { items.push(("\u{E3D0}", t.title.clone(), t.artist.clone(), Cmd::Act(Act::Play(vec![t.id.clone()], 0, false)))); n += 1; }
                 }
             }
-            items.push(("\u{E30C}", lf!("Найти на YouTube: {}", "Search YouTube: {}", q.trim()), String::new(), Cmd::Act(Act::Search(q.trim().to_string()))));
+            items.push(("\u{E30C}", lf!("Искать: {}", "Search: {}", q.trim()), String::new(), Cmd::Act(Act::Search(q.trim().to_string()))));
         }
         sel = sel.min(items.len().saturating_sub(1));
         let mut chosen: Option<usize> = None;
@@ -3778,6 +3858,18 @@ impl App {
         if self.watch_checked.elapsed() > Duration::from_secs(300) { self.scan_watched(ctx); }
         // an idle window doesn't redraw on its own — ask to be woken for the next check
         if !self.settings().watch_folders.is_empty() { ctx.request_repaint_after(Duration::from_secs(300).saturating_sub(self.watch_checked.elapsed()) + Duration::from_millis(50)); }
+        // followed artists' new uploads: every 6 hours
+        const RELEASES: Duration = Duration::from_secs(6 * 3600);
+        let followed = self.store.lock().unwrap().lib.followed.clone();
+        if !followed.is_empty() {
+            if self.releases_checked.elapsed() > RELEASES && !self.releases_busy {
+                self.releases_checked = Instant::now();
+                self.releases_busy = true;
+                let (yt, tx, c) = (self.yt.clone(), self.tx.clone(), ctx.clone());
+                std::thread::spawn(move || { let _ = tx.send(Bg::Releases(yt.followed_new(&followed, 0, 40, 14))); c.request_repaint(); });
+            }
+            ctx.request_repaint_after(RELEASES.saturating_sub(self.releases_checked.elapsed()) + Duration::from_millis(50));
+        }
         let cmds: Vec<(String, serde_json::Value)> = self.api_rx.try_iter().collect();
         let cmds_empty = cmds.is_empty();
         for (cmd, v) in cmds {
@@ -5267,6 +5359,7 @@ fn track_menu(ui: &mut egui::Ui, ids: &[String], t: &Track, pid: Option<&str>, p
             acts.push(Act::PickSearch(q));
             ui.close();
         }
+        if artist_linkable(t) && ui.button(l!("Перейти к исполнителю", "Go to artist")).on_hover_text(wavy_core::artist::lookup_name(&t.artist)).clicked() { acts.push(Act::Artist(artist::by_name(&t.artist))); ui.close(); }
         if ui.button(l!("Изменить…", "Edit…")).clicked() { acts.push(Act::Modal(Modal::EditTrack { id: t.id.clone(), title: t.title.clone(), artist: t.artist.clone(), album: t.album.clone() })); ui.close(); }
         if let Some(p) = &t.path { if ui.button(l!("Показать в папке", "Show in folder")).clicked() { acts.push(Act::Reveal(p.clone())); ui.close(); } }
         if let Some(u) = &t.url { if ui.button(l!("Открыть в браузере", "Open in browser")).clicked() { acts.push(Act::OpenUrl(u.clone())); ui.close(); } }
@@ -5274,6 +5367,18 @@ fn track_menu(ui: &mut egui::Ui, ids: &[String], t: &Track, pid: Option<&str>, p
     ui.separator();
     let label = if ids.len() > 1 { lf!("Удалить из библиотеки ({})", "Delete from library ({})", ids.len()) } else { l!("Удалить из библиотеки", "Delete from library").into() };
     if ui.button(RichText::new(label).color(BAD)).clicked() { acts.push(Act::RemoveTracks(ids)); ui.close(); }
+}
+
+/// Does every word of a search appear in the text (case ignored)?
+fn search_hit(text: &str, q: &str) -> bool {
+    let t = text.to_lowercase();
+    let words: Vec<String> = q.to_lowercase().split_whitespace().map(String::from).collect();
+    !words.is_empty() && words.iter().all(|w| t.contains(w.as_str()))
+}
+
+/// Does a track's artist field name a real artist (not an anime episode, a radio station, "YouTube")?
+fn artist_linkable(t: &Track) -> bool {
+    t.anime.is_none() && t.kind != "radio" && t.kind != "podcast" && !t.artist.trim().is_empty() && !t.artist.eq_ignore_ascii_case("youtube")
 }
 
 /// Thin slider bar (seek, volume): white fill, handle on hover.
