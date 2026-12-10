@@ -130,6 +130,7 @@ fun FullPlayer(onClose: () -> Unit) {
             IconButton(onClose) { Icon(Icons.Rounded.KeyboardArrowDown, L("Свернуть", "Collapse"), Modifier.size(30.dp)) }
             Text(L("Сейчас играет", "Now playing"), Modifier.weight(1f), color = Muted, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             if (t?.hasVideo == true) IconButton({ showVideo = !showVideo }) { Icon(if (showVideo) Icons.Rounded.Image else Icons.Rounded.Videocam, L("Видео / обложка", "Video / cover")) }
+            CastButton()
             IconButton({ AppState.startShazam() }) { Icon(Icons.Rounded.GraphicEq, L("Что за песня? (Shazam)", "What's this song? (Shazam)"), tint = Muted) }
             Box {
                 IconButton({ sleepMenu = true }) { Icon(Icons.Rounded.Bedtime, L("Таймер сна", "Sleep timer"), tint = if (sleep != null) Accent else Muted) }

@@ -268,4 +268,60 @@ class LogicTest {
         assertEquals(listOf("yt_aaaaaaaaaaa", "yt_bbbbbbbbbbb"), t.search("leo gurenge").plus(t.search("homura nine")))
         assertTrue(t.search("  ").isEmpty() && t.search("movie").isEmpty())
     }
+
+    @Test fun castServerRanges() {
+        val c = app.wavy.android.player.CastServer
+        assertEquals(0L to null, c.parseRange("bytes=0-"))
+        assertEquals(100L to 199L, c.parseRange("bytes=100-199"))
+        assertEquals(-500L to null, c.parseRange("bytes=-500"))
+        assertNull(c.parseRange(null)); assertNull(c.parseRange("bytes=5-1")); assertNull(c.parseRange("bytes=0-1,5-9")); assertNull(c.parseRange("items=0-"))
+
+        // a 10,000-byte "song" served with seeking, like a Chromecast asks for it
+        val data = ByteArray(10_000) { (it % 251).toByte() }
+        class Mem(val endless: Boolean) : app.wavy.android.player.CastServer.Body {
+            var pos = 0
+            override val type = "audio/mp4"
+            override fun open(position: Long): Long {
+                // like a DataSource past the end
+                if (!endless && position > data.size) throw java.io.EOFException()
+                pos = position.toInt(); return if (endless) -1 else (data.size - pos).toLong() }
+            override fun read(buf: ByteArray, off: Int, len: Int): Int {
+                if (pos >= data.size) return -1
+                val n = minOf(len, data.size - pos); System.arraycopy(data, pos, buf, off, n); pos += n; return n
+            }
+            override fun close() {}
+        }
+        val srv = app.wavy.android.player.CastServer { kind, id -> if (kind == "a" && id == "yt_x y") Mem(false) else if (kind == "a" && id == "radio") Mem(true) else null }
+            .start(java.net.InetAddress.getByName("127.0.0.1"))
+        try {
+            fun get(path: String, range: String? = null, head: Boolean = false): Triple<Int, Map<String, String>, ByteArray> {
+                val u = java.net.URL("http://127.0.0.1:${srv.port}$path").openConnection() as java.net.HttpURLConnection
+                if (range != null) u.setRequestProperty("Range", range)
+                if (head) u.requestMethod = "HEAD"
+                val code = u.responseCode
+                val body = if (code < 300) u.inputStream.readBytes() else ByteArray(0)
+                val h = u.headerFields.filterKeys { it != null }.mapValues { it.value.first() }.mapKeys { it.key.lowercase() }
+                u.disconnect()
+                return Triple(code, h, body)
+            }
+            val all = get(srv.path("a", "yt_x y"))
+            assertEquals(200, all.first); assertEquals("10000", all.second["content-length"]); assertEquals("audio/mp4", all.second["content-type"])
+            assertArrayEquals(data, all.third)
+            val mid = get(srv.path("a", "yt_x y"), "bytes=1000-1999")
+            assertEquals(206, mid.first); assertEquals("bytes 1000-1999/10000", mid.second["content-range"])
+            assertArrayEquals(data.copyOfRange(1000, 2000), mid.third)
+            val tail = get(srv.path("a", "yt_x y"), "bytes=9000-")
+            assertArrayEquals(data.copyOfRange(9000, 10_000), tail.third)
+            val last = get(srv.path("a", "yt_x y"), "bytes=-100")
+            assertEquals("bytes 9900-9999/10000", last.second["content-range"]); assertArrayEquals(data.copyOfRange(9900, 10_000), last.third)
+            assertEquals(416, get(srv.path("a", "yt_x y"), "bytes=20000-").first)
+            assertEquals(0, get(srv.path("a", "yt_x y"), head = true).third.size)
+            // a stream of unknown length: no Content-Length, read to the end
+            val radio = get(srv.path("a", "radio"))
+            assertEquals(200, radio.first); assertNull(radio.second["content-length"]); assertArrayEquals(data, radio.third)
+            // wrong token, unknown track
+            assertEquals(404, get("/nope/a/yt_x").first)
+            assertEquals(404, get(srv.path("a", "gone")).first)
+        } finally { srv.stop() }
+    }
 }

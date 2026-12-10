@@ -53,6 +53,19 @@ object Media {
         return u
     }
 
+    /**
+     * Where the player (and the cast server) read audio from: wavy://yt/… through the disk cache, wavyradio:// and
+     * wavy:// resolved to the real stream, content:// and file:// from the phone, http(s) through OkHttp.
+     */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun dataSources(ctx: android.content.Context): androidx.media3.datasource.DataSource.Factory {
+        val http = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(app.wavy.android.net.Http.client).setUserAgent(app.wavy.android.net.Http.UA)
+        val base = androidx.media3.datasource.DefaultDataSource.Factory(ctx, http)
+        val resolving = androidx.media3.datasource.ResolvingDataSource.Factory(base) { spec -> resolve(spec) }
+        // not cached ("direct") still goes through `resolving`: radio links are resolved there
+        return MediaCache.Factory(ctx, resolving, resolving)
+    }
+
     /** Replace wavy://… with the direct stream URL (called by ExoPlayer on a background thread). */
     fun resolve(spec: DataSpec): DataSpec {
         if (spec.uri.scheme == "wavyradio") return spec.withUri(Uri.parse(radioStream(Uri.decode(spec.uri.toString().removePrefix("wavyradio://")))))

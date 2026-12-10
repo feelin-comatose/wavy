@@ -18,3 +18,5 @@
 # (NewPipe, Rhino, protobuf, kotlinx.serialization) are guaranteed to find everything by name.
 -dontobfuscate
 -keep class app.wavy.android.data.** { *; }
+# the Cast framework creates its options provider by name (manifest meta-data)
+-keep class app.wavy.android.player.CastOptionsProvider { *; }

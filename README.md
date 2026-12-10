@@ -109,6 +109,7 @@ A native app (Kotlin, Jetpack Compose, Media3) in the `android/` folder.
 - **Background playback**: notification with buttons, lock screen, headphones, watches.
 - **Android Auto**: browse Library, Liked, Playlists (smart ones too) and Albums on the car's screen, search, or say "play … on Wavy". "Play" with nothing queued picks up the queue from last time.
 - **Home-screen widget**: cover, title, previous / play-pause / next and the heart, in the app's theme. Stretch it to 4×2 or shrink it to one row; tap the cover to open Wavy.
+- **Casting** to a Chromecast, Google TV or Nest speaker: the cast button appears in the player when one is on your Wi-Fi. The phone serves the audio to it over Wi-Fi (YouTube songs, downloads and the phone's own files alike), so keep the phone on the same network; seeking, next/previous, the notification and the widget keep working.
 - **Music and video on the phone**: the "From phone" button finds everything in storage.
 - **YouTube Music / YouTube / Spotify / SoundCloud**: search, import by link or through "Share" straight from their apps, music videos in sync with the audio. Under the hood it's NewPipeExtractor.
 - **Floating mini player** on top of games and apps while Wavy is minimised. Turn it on in Settings; it needs the "Display over other apps" permission.

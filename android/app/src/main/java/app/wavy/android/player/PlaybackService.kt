@@ -8,10 +8,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
-import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
-import androidx.media3.datasource.ResolvingDataSource
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -20,7 +17,6 @@ import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import app.wavy.android.MainActivity
 import app.wavy.android.data.Store
-import app.wavy.android.net.Http
 import app.wavy.android.overlay.FloatingBubble
 import app.wavy.android.widget.WidgetView
 import app.wavy.android.yt.YouTube
@@ -41,6 +37,8 @@ class PlaybackService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
     private var bubble: FloatingBubble? = null
     private var errorsInRow = 0
+    private var exo: ExoPlayer? = null
+    private var cast: CastBridge? = null
 
     /** The song ids the current shuffle order was made for (to tell our own changes from new songs). */
     private var shuffledFor: List<String> = emptyList()
@@ -109,16 +107,12 @@ class PlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         Store.init(this)
-        val http = OkHttpDataSource.Factory(Http.client).setUserAgent(Http.UA)
-        val base = DefaultDataSource.Factory(this, http)
-        val resolving = ResolvingDataSource.Factory(base) { spec -> Media.resolve(spec) }
         // faster start: begin playing after buffering 1 s of audio (default is 2.5 s)
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 120_000, 1_000, 2_000)
             .build()
         val player = ExoPlayer.Builder(this)
-            // not cached ("direct") still goes through `resolving`: radio links are resolved there
-            .setMediaSourceFactory(DefaultMediaSourceFactory(MediaCache.Factory(this, resolving, resolving)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(Media.dataSources(this)))
             .setLoadControl(loadControl)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true) // headphones unplugged — pause
@@ -150,10 +144,6 @@ class PlaybackService : MediaLibraryService() {
                     && prev == tl.getLastWindowIndex(true) && playingIdx == tl.getFirstWindowIndex(true)) reshuffle(player, avoidSecond = prev)
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying) errorsInRow = 0 }
-            override fun onEvents(p: Player, events: Player.Events) {
-                if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED))
-                    WidgetView.render(this@PlaybackService)
-            }
             override fun onShuffleModeEnabledChanged(on: Boolean) { if (on) reshuffle(player) }
             override fun onTimelineChanged(timeline: Timeline, reason: Int) {
                 if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
@@ -166,6 +156,16 @@ class PlaybackService : MediaLibraryService() {
         session = MediaLibrarySession.Builder(this, player, library)
             .setSessionActivity(open)
             .build()
+        exo = player
+        // the home-screen widget follows whichever player plays: the phone's or the cast device's
+        val widget = object : Player.Listener {
+            override fun onEvents(p: Player, events: Player.Events) {
+                if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED))
+                    WidgetView.render(this@PlaybackService)
+            }
+        }
+        player.addListener(widget)
+        cast = CastBridge(this, player, { session }, library, widget)
         bubble = FloatingBubble(this, player)
         instance = this
         WidgetView.render(this)
@@ -180,7 +180,9 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         bubble?.release()
-        session?.run { player.release(); release() }
+        cast?.release(); cast = null
+        session?.release()
+        exo?.release(); exo = null
         session = null
         instance = null
         WidgetView.render(this)
