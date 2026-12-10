@@ -231,7 +231,7 @@ impl App {
                             let lbl = if following { l!("\u{E182}  Подписан", "\u{E182}  Following") } else { l!("+  Подписаться", "+  Follow") };
                             let hint = l!("Новые релизы подписок — на вкладке «Для тебя»", "New releases of the artists you follow show up in “For you”");
                             if pill(ui, lbl, false).on_hover_text(hint).clicked() { acts.push(Act::Follow(ArtistRef { id: id.clone(), name: name.clone(), avatar: image.clone() }, !following)); }
-                            if ui.add(pill_btn(l!("Открыть в браузере", "Open in browser"), false)).clicked() { acts.push(Act::OpenUrl(format!("https://music.youtube.com/channel/{id}"))); }
+                            if pill(ui, l!("Открыть в браузере", "Open in browser"), false).clicked() { acts.push(Act::OpenUrl(format!("https://music.youtube.com/channel/{id}"))); }
                         }
                     });
                 });

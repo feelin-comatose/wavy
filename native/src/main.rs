@@ -2521,7 +2521,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(RichText::new(l!("ПЛЕЙЛИСТЫ", "PLAYLISTS")).size(11.0).color(th().muted));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if icon_btn(ui, "+", 18.0, false).on_hover_text(l!("Новый плейлист", "New playlist")).clicked() { acts.push(Act::Modal(Modal::NewPlaylist { name: String::new(), ids: vec![] })); }
+                if icon_btn(ui, "+", 18.0, false).name(l!("Новый плейлист", "New playlist")).clicked() { acts.push(Act::Modal(Modal::NewPlaylist { name: String::new(), ids: vec![] })); }
             });
         });
         let pls = self.store.lock().unwrap().lib.playlists.clone();
@@ -2719,7 +2719,7 @@ impl App {
             ui.add_space(6.0);
             let text = format!("\u{E444}  {label}");
             if !album {
-                let r = ui.add(pill_btn(&text, false)).on_hover_text(l!("Сортировка", "Sorting"));
+                let r = pill(ui, &text, false).on_hover_text(l!("Сортировка", "Sorting"));
                 egui::Popup::menu(&r).show(|ui| {
                     ui.set_min_width(180.0);
                     for (k, name) in opts {
@@ -2814,6 +2814,7 @@ impl App {
                         if on || hover_prev.as_deref() == Some(id.as_str()) {
                             let (r, resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
                             let fam = if on { egui::FontFamily::Name("fill".into()) } else { egui::FontFamily::Proportional };
+                            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, l!("Любимое", "Liked")));
                             glyph(ui.painter(), r.center(), "\u{E2A8}", FontId::new(16.0, fam), if on { th().accent } else if resp.hovered() { th().text } else { th().muted });
                             if resp.on_hover_text(if on { l!("Убрать из «Любимого»", "Remove from “Liked”") } else { l!("В «Любимое»", "Add to “Liked”") }).clicked() { acts.push(Act::Like(vec![id.clone()], !on)); }
                         }
@@ -3156,8 +3157,8 @@ impl App {
                     let bw = 34.0 * 4.0 + 44.0 + 4.0 * 14.0;
                     ui.add_space(((ui.available_width() - bw) / 2.0).max(0.0));
                     ui.spacing_mut().item_spacing.x = 14.0;
-                    if icon_btn(ui, "\u{E422}", 34.0, s.shuffle).on_hover_text(l!("Перемешать", "Shuffle")).clicked() { acts.push(Act::Shuffle); }
-                    if icon_btn(ui, "\u{E5A4}", 34.0, false).clicked() { acts.push(Act::Prev); }
+                    if icon_btn(ui, "\u{E422}", 34.0, s.shuffle).name(l!("Перемешать", "Shuffle")).clicked() { acts.push(Act::Shuffle); }
+                    if icon_btn(ui, "\u{E5A4}", 34.0, false).name(l!("Предыдущий трек", "Previous track")).clicked() { acts.push(Act::Prev); }
                     let (r, resp) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::click());
                     ui.painter().circle_filled(r.center(), 21.0, if resp.hovered() { th().accent } else { th().text });
                     if self.loading || self.audio.buffering() {
@@ -3172,10 +3173,11 @@ impl App {
                     } else {
                         glyph(ui.painter(), r.center(), if self.audio.is_playing() { "\u{E39E}" } else { "\u{E3D0}" }, FontId::new(20.0, egui::FontFamily::Name("fill".into())), th().bg);
                     }
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, if self.audio.is_playing() { l!("Пауза", "Pause") } else { l!("Играть", "Play") }));
                     if resp.clicked() { acts.push(Act::TogglePlay); }
-                    if icon_btn(ui, "\u{E5A6}", 34.0, false).clicked() { acts.push(Act::Next); }
+                    if icon_btn(ui, "\u{E5A6}", 34.0, false).name(l!("Следующий трек", "Next track")).clicked() { acts.push(Act::Next); }
                     let rep = match s.repeat.as_str() { "one" => "\u{E3F8}", _ => "\u{E3F6}" };
-                    if icon_btn(ui, rep, 34.0, s.repeat != "off").on_hover_text(l!("Повтор", "Repeat")).clicked() { acts.push(Act::Repeat); }
+                    if icon_btn(ui, rep, 34.0, s.repeat != "off").name(l!("Повтор", "Repeat")).clicked() { acts.push(Act::Repeat); }
                 });
                 ui.horizontal(|ui| {
                     let dur = if self.audio.duration > 0.0 { self.audio.duration } else { self.current.as_ref().map(|t| t.duration).unwrap_or(0.0) };
@@ -3184,14 +3186,14 @@ impl App {
                     if live {
                         ui.label(RichText::new(fmt_time(self.audio.position())).size(12.0).color(th().muted));
                         let sw = (ui.available_width() - 48.0).max(60.0);
-                        bar(ui, if self.audio.is_playing() { 1.0 } else { 0.0 }, sw);
+                        bar(ui, if self.audio.is_playing() { 1.0 } else { 0.0 }, sw, l!("Эфир", "Live"));
                         ui.label(RichText::new(l!("ЭФИР", "LIVE")).size(11.0).family(semi()).color(th().accent));
                         return;
                     }
                     let pos = self.seek_drag.unwrap_or(self.audio.position()).min(dur.max(0.0));
                     ui.label(RichText::new(fmt_time(pos)).size(12.0).color(th().muted));
                     let sw = (ui.available_width() - 48.0).max(60.0);
-                    let (r, new) = bar(ui, if dur > 0.0 { (pos / dur) as f32 } else { 0.0 }, sw);
+                    let (r, new) = bar(ui, if dur > 0.0 { (pos / dur) as f32 } else { 0.0 }, sw, l!("Позиция в треке", "Position in the song"));
                     if let Some(f) = new { if r.dragged() { self.seek_drag = Some(f as f64 * dur); } }
                     if r.drag_stopped() || r.clicked() {
                         if let Some(v) = new.map(|f| f as f64 * dur).or(self.seek_drag) { acts.push(Act::Seek(v)); }
@@ -3208,15 +3210,15 @@ impl App {
             // volume, queue
             right.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(4.0);
-                let (r, new) = bar(ui, s.volume, 110.0);
+                let (r, new) = bar(ui, s.volume, 110.0, l!("Громкость", "Volume"));
                 let v = new.unwrap_or(s.volume);
                 if let Some(f) = new { acts.push(Act::Volume(f)); }
                 if r.drag_stopped() || r.clicked() { acts.push(Act::SaveVolume); }
                 ui.label(RichText::new(if v == 0.0 { "\u{E45C}" } else { "\u{E44A}" }).color(th().muted));
-                if icon_btn(ui, "\u{E64C}", 34.0, s.mini).on_hover_text(l!("Мини-плеер поверх окон", "Mini player on top of windows")).clicked() { acts.push(Act::ToggleMini); }
+                if icon_btn(ui, "\u{E64C}", 34.0, s.mini).name(l!("Мини-плеер поверх окон", "Mini player on top of windows")).clicked() { acts.push(Act::ToggleMini); }
                 // sound: speed, crossfade, volume, equalizer
                 let fx_on = (s.speed - 1.0).abs() > 0.01 || s.crossfade > 0.0 || s.normalize || s.eq_on;
-                let r = icon_btn(ui, "\u{E434}", 34.0, fx_on).on_hover_text(l!("Звук: скорость, кроссфейд, эквалайзер", "Sound: speed, crossfade, equalizer"));
+                let r = icon_btn(ui, "\u{E434}", 34.0, fx_on).name(l!("Звук: скорость, кроссфейд, эквалайзер", "Sound: speed, crossfade, equalizer"));
                 // clicking the button opens/closes it; from the Ctrl+K palette it opens
                 let force = if std::mem::take(&mut self.sound_open) { Some(egui::SetOpenCommand::Bool(true)) } else { r.clicked().then_some(egui::SetOpenCommand::Toggle) };
                 egui::Popup::from_toggle_button_response(&r).open_memory(force).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
@@ -3225,7 +3227,7 @@ impl App {
                     egui::ScrollArea::vertical().id_salt("sound").max_height(h).min_scrolled_height(h).show(ui, |ui| self.sound_ui(ui, &s, acts));
                 });
                 // sleep timer
-                let r = icon_btn(ui, "\u{E330}", 34.0, self.sleep.is_some()).on_hover_text(match self.sleep {
+                let r = icon_btn(ui, "\u{E330}", 34.0, self.sleep.is_some()).name(&match self.sleep {
                     Some(Sleep::At(t)) => lf!("Таймер сна: через {} мин", "Sleep timer: in {} min", (t.saturating_duration_since(Instant::now()).as_secs() + 59) / 60),
                     Some(Sleep::EndOfTrack) => l!("Таймер сна: после этого трека", "Sleep timer: after this track").into(),
                     None => l!("Таймер сна", "Sleep timer").into(),
@@ -3240,17 +3242,18 @@ impl App {
                     if self.sleep.is_some() && ui.button(RichText::new(l!("отменить таймер", "cancel the timer")).color(BAD)).clicked() { self.sleep = None; ui.close(); }
                 });
                 self.karaoke_button(ui);
-                if icon_btn(ui, "\u{E660}", 34.0, self.show_lyrics).on_hover_text(l!("Текст песни (T)", "Lyrics (T)")).clicked() { self.show_lyrics = !self.show_lyrics; if self.show_lyrics { self.show_queue = false; } }
-                if icon_btn(ui, "\u{E6AC}", 34.0, self.show_queue).on_hover_text(l!("Очередь (Q)", "Queue (Q)")).clicked() { self.show_queue = !self.show_queue; if self.show_queue { self.show_lyrics = false; } }
+                if icon_btn(ui, "\u{E660}", 34.0, self.show_lyrics).name(l!("Текст песни (T)", "Lyrics (T)")).clicked() { self.show_lyrics = !self.show_lyrics; if self.show_lyrics { self.show_queue = false; } }
+                if icon_btn(ui, "\u{E6AC}", 34.0, self.show_queue).name(l!("Очередь (Q)", "Queue (Q)")).clicked() { self.show_queue = !self.show_queue; if self.show_queue { self.show_lyrics = false; } }
                 if let Some(t) = self.current.clone().filter(|t| t.anime.is_none() && self.store.lock().unwrap().lib.tracks.contains_key(&t.id)) {
                     let on = self.store.lock().unwrap().is_liked(&t.id);
                     let (r, resp) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::click());
                     if resp.hovered() { ui.painter().circle_filled(r.center(), 17.0, th().bg3); }
                     glyph(ui.painter(), r.center(), "\u{E2A8}", FontId::new(17.0, if on { egui::FontFamily::Name("fill".into()) } else { egui::FontFamily::Proportional }), if on { th().accent } else if resp.hovered() { th().text } else { th().muted });
+                    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, l!("Любимое", "Liked")));
                     if resp.on_hover_text(if on { l!("Убрать из «Любимого» (L)", "Remove from “Liked” (L)") } else { l!("В «Любимое» (L)", "Add to “Liked” (L)") }).clicked() { acts.push(Act::Like(vec![t.id.clone()], !on)); }
                 }
-                if self.listen.session.is_some() && icon_btn(ui, "\u{E4D6}", 34.0, true).on_hover_text(self.listen_label()).clicked() { acts.push(Act::Listen(listen::Do::Open)); }
-                if self.current.is_some() && icon_btn(ui, "\u{E802}", 34.0, false).on_hover_text(l!("Что это играет? (Shazam) — например, опенинг в аниме", "What's playing? (Shazam) — e.g. an anime opening")).clicked() { acts.push(Act::Shazam); }
+                if self.listen.session.is_some() && icon_btn(ui, "\u{E4D6}", 34.0, true).name(&self.listen_label()).clicked() { acts.push(Act::Listen(listen::Do::Open)); }
+                if self.current.is_some() && icon_btn(ui, "\u{E802}", 34.0, false).name(l!("Что это играет? (Shazam) — например, опенинг в аниме", "What's playing? (Shazam) — e.g. an anime opening")).clicked() { acts.push(Act::Shazam); }
             });
         });
     }
@@ -3319,7 +3322,7 @@ impl App {
         let b = ui.interact(btn, Id::unique("fs-btn"), Sense::click());
         p.circle_filled(btn.center(), 17.0, Color32::from_black_alpha(if b.hovered() { 200 } else { 120 }));
         p.text(btn.center(), Align2::CENTER_CENTER, if self.fullscreen { "\u{E1CE}" } else { "\u{E1D0}" }, FontId::proportional(17.0), Color32::WHITE);
-        if b.on_hover_text(if self.fullscreen { l!("Выйти из полноэкранного (Esc)", "Exit fullscreen (Esc)") } else { l!("Во весь экран (двойной клик)", "Fullscreen (double click)") }).clicked() {
+        if b.name(if self.fullscreen { l!("Выйти из полноэкранного (Esc)", "Exit fullscreen (Esc)") } else { l!("Во весь экран (двойной клик)", "Fullscreen (double click)") }).clicked() {
             acts.push(Act::Fullscreen(!self.fullscreen));
         } else if resp.double_clicked() {
             // the first click of the double-click already toggled pause — restore it
@@ -4061,7 +4064,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(RichText::new(l!("Текст", "Lyrics")).family(semi()).size(15.0));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if icon_btn(ui, "\u{E4F6}", 24.0, false).clicked() { self.show_lyrics = false; }
+                if icon_btn(ui, "\u{E4F6}", 24.0, false).name(l!("Закрыть", "Close")).clicked() { self.show_lyrics = false; }
                 let editable = self.current.as_ref().is_some_and(|t| t.anime.is_none() && t.kind != "radio") && self.lyr_edit.is_none() && self.lyrics.as_ref().is_some_and(|l| l.1.is_some());
                 if editable && ui.link(RichText::new(l!("изменить", "edit")).size(12.5)).on_hover_text(l!("Написать, поправить или синхронизировать текст", "Write, fix or sync the lyrics")).clicked() { self.lyrics_edit_open(); }
             });
@@ -4133,7 +4136,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(RichText::new(l!("Очередь", "Queue")).family(semi()).size(15.0));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if icon_btn(ui, "\u{E4F6}", 24.0, false).clicked() { self.show_queue = false; }
+                if icon_btn(ui, "\u{E4F6}", 24.0, false).name(l!("Закрыть", "Close")).clicked() { self.show_queue = false; }
                 if !self.queue.is_empty() && ui.link(RichText::new(l!("в плейлист", "save as playlist")).size(12.5)).on_hover_text(l!("Сохранить очередь как плейлист", "Save the queue as a playlist")).clicked() { acts.push(self.save_queue_act()); }
             });
         });
@@ -5250,6 +5253,8 @@ impl App {
                 let sz = if big { 40.0 } else { 32.0 };
                 let r = Rect::from_center_size(Pos2::new(x + sz / 2.0, cy), Vec2::splat(sz));
                 let resp = ui.interact(r, Id::unique(("mini-btn", act)), Sense::click());
+                let name = [l!("Предыдущий трек", "Previous track"), if self.audio.is_playing() { l!("Пауза", "Pause") } else { l!("Играть", "Play") }, l!("Следующий трек", "Next track")][act];
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
                 if big { p.circle_filled(r.center(), sz / 2.0, if resp.hovered() { th().accent } else { th().text }); }
                 else if resp.hovered() { p.circle_filled(r.center(), sz / 2.0, th().bg3); }
                 let font = if big { FontId::new(18.0, egui::FontFamily::Name("fill".into())) } else { FontId::proportional(16.0) };
@@ -5261,7 +5266,7 @@ impl App {
             let xr = Rect::from_min_size(Pos2::new(rect.right() - 18.0, rect.top() + 2.0), Vec2::splat(16.0));
             let xresp = ui.interact(xr, Id::unique("mini-x"), Sense::click());
             p.text(xr.center(), Align2::CENTER_CENTER, "×", FontId::proportional(14.0), if xresp.hovered() { th().text } else { th().muted });
-            if xresp.clicked() { acts.push(Act::ToggleMini); }
+            if xresp.name(l!("Закрыть мини-плеер", "Close the mini player")).clicked() { acts.push(Act::ToggleMini); }
             if self.audio.is_playing() { ctx.request_repaint_after(Duration::from_millis(500)); }
         });
     }
@@ -5559,8 +5564,9 @@ fn artist_linkable(t: &Track) -> bool {
 }
 
 /// Thin slider bar (seek, volume): white fill, handle on hover.
-fn bar(ui: &mut egui::Ui, frac: f32, width: f32) -> (egui::Response, Option<f32>) {
+fn bar(ui: &mut egui::Ui, frac: f32, width: f32, label: &str) -> (egui::Response, Option<f32>) {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 16.0), Sense::click_and_drag());
+    resp.widget_info(|| egui::WidgetInfo::slider(true, (frac * 100.0).round() as f64, label));
     let new = if resp.dragged() || resp.clicked() {
         resp.interact_pointer_pos().map(|p| ((p.x - rect.left()) / rect.width()).clamp(0.0, 1.0))
     } else { None };
@@ -5575,12 +5581,25 @@ fn bar(ui: &mut egui::Ui, frac: f32, width: f32) -> (egui::Response, Option<f32>
 
 fn nav(ui: &mut egui::Ui, text: &str, active: bool, count: Option<usize>) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active, spoken(text)));
     if active || resp.hovered() { ui.painter().rect_filled(r, 8, th().bg3); }
     let c = if active || resp.hovered() { th().text } else { th().muted };
     let w = r.width() - if count.is_some() { 50.0 } else { 20.0 };
     ui.painter().text(r.left_center() + Vec2::new(10.0, 0.0), Align2::LEFT_CENTER, ellipsize(text, w, 14.0), FontId::proportional(14.0), c);
     if let Some(n) = count { ui.painter().text(r.right_center() - Vec2::new(10.0, 0.0), Align2::RIGHT_CENTER, n.to_string(), FontId::proportional(12.0), th().muted); }
     resp
+}
+
+/// Text for a screen reader: without the icon font's glyphs (private use area), which it can't say.
+fn spoken(s: &str) -> String { s.chars().filter(|c| !('\u{E000}'..='\u{F8FF}').contains(c)).collect::<String>().trim().to_string() }
+
+/// An icon-only control's name: the tooltip, and what a screen reader says (the glyph itself means nothing to it).
+trait Named { fn name(self, label: &str) -> egui::Response; }
+impl Named for egui::Response {
+    fn name(self, label: &str) -> egui::Response {
+        self.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+        self.on_hover_text(label.to_string())
+    }
 }
 
 fn icon_btn(ui: &mut egui::Ui, icon: &str, size: f32, on: bool) -> egui::Response {
@@ -5606,7 +5625,12 @@ fn pill_btn(text: &str, primary: bool) -> egui::Button<'_> {
     let b = egui::Button::new(RichText::new(text).color(if primary { th().on_accent } else { th().text }).family(semi())).corner_radius(99).min_size(Vec2::new(0.0, 32.0));
     if primary { b.fill(th().accent).stroke(Stroke::NONE) } else { b.fill(th().bg3).stroke(Stroke::new(1.0, th().line)) }
 }
-fn pill(ui: &mut egui::Ui, text: &str, primary: bool) -> egui::Response { ui.add(pill_btn(text, primary)) }
+fn pill(ui: &mut egui::Ui, text: &str, primary: bool) -> egui::Response {
+    let r = ui.add(pill_btn(text, primary));
+    let (spoken, on) = (spoken(text), r.enabled());
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, &spoken));
+    r
+}
 
 fn section(ui: &mut egui::Ui, title: &str) {
     ui.add_space(12.0);

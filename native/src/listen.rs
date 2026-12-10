@@ -374,7 +374,7 @@ impl App {
         });
         ui.add_space(10.0);
         let label = if host { l!("Завершить для всех", "End for everyone") } else { l!("Выйти из сессии", "Leave the session") };
-        if ui.add(pill_btn(label, false)).clicked() { acts.push(Act::Listen(Do::Leave)); }
+        if pill(ui, label, false).clicked() { acts.push(Act::Listen(Do::Leave)); }
     }
 }
 

@@ -108,7 +108,7 @@ impl App {
             Mode::Voice => (l!("Караоке: только голос. Клик — песня как есть", "Karaoke: the voice alone. Click for the song as it is"), Mode::Song),
         };
         let icon = "\u{E75C}"; // Phosphor microphone-stage
-        if icon_btn(ui, icon, 34.0, self.karaoke.mode != Mode::Song).on_hover_text(label).clicked() { self.karaoke_set(next, ctx); }
+        if icon_btn(ui, icon, 34.0, self.karaoke.mode != Mode::Song).name(&label).clicked() { self.karaoke_set(next, ctx); }
     }
 }
 

@@ -5,7 +5,7 @@ edition = "2021"
 
 [dependencies]
 wavy-core = { path = "../core" }
-eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "x11", "wayland", "clipboard"] }
+eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "x11", "wayland", "clipboard", "accesskit"] }
 egui_extras = { version = "0.37" }
 rodio = { version = "0.23", default-features = false, features = ["playback", "symphonia-all"] }
 ab_glyph = "0.2"
