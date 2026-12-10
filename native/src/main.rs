@@ -1839,7 +1839,9 @@ impl App {
         // a correction loaded into the 10 bands (before the parametric equalizer existed) needs AutoEq's filter width
         let q = if st.hifi.headphones.is_empty() || !st.hifi.peq.is_empty() { fx::Settings::default().q } else { wavy_core::autoeq::Q };
         let peq = if st.hifi.peq_on { st.hifi.peq.clone() } else { Vec::new() };
-        self.audio.fx.set(fx::Settings { speed: st.speed, eq_on: st.eq_on, eq: st.eq, normalize: st.normalize, preamp: st.hifi.preamp, q, peq });
+        // books and podcasts are speech: faster without the chipmunk voice
+        let keep_pitch = st.keep_pitch || self.current.as_ref().is_some_and(|t| t.book || t.kind == "podcast");
+        self.audio.fx.set(fx::Settings { speed: st.speed, keep_pitch, eq_on: st.eq_on, eq: st.eq, normalize: st.normalize, preamp: st.hifi.preamp, q, peq });
         if self.audio.tick() { ctx.request_repaint_after(Duration::from_millis(40)); }
         // sleep timer
         if let Some(Sleep::At(t)) = self.sleep {
@@ -5169,7 +5171,9 @@ impl App {
         });
         let mut sp = s.speed;
         if ui.add(egui::Slider::new(&mut sp, 0.5..=2.0).step_by(0.05).custom_formatter(|v, _| format!("×{v:.2}"))).changed() { acts.push(Act::Settings(json!({"speed": sp}))); }
-        ui.label(RichText::new(l!("Тон меняется вместе со скоростью — как в nightcore/slowed", "The pitch changes with the speed — like nightcore/slowed")).color(th().muted).size(11.5));
+        let mut kp = s.keep_pitch;
+        if ui.checkbox(&mut kp, l!("Сохранять тон", "Keep the pitch")).changed() { acts.push(Act::Settings(json!({"keepPitch": kp}))); }
+        ui.label(RichText::new(if kp { l!("Быстрее или медленнее тем же голосом", "Faster or slower in the same voice") } else { l!("Тон меняется вместе со скоростью — как в nightcore/slowed. Аудиокниги и подкасты всегда сохраняют тон.", "The pitch changes with the speed — like nightcore/slowed. Audiobooks and podcasts always keep the pitch.") }).color(th().muted).size(11.5));
         ui.separator();
         let mut cf = s.crossfade;
         ui.horizontal(|ui| {

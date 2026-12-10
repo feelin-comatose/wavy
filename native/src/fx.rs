@@ -1,4 +1,4 @@
-//! Audio effects on top of any source: speed (nightcore/slowed), 10-band equalizer,
+//! Audio effects on top of any source: speed (nightcore/slowed, or keeping the pitch: WSOLA time-stretch), 10-band equalizer,
 //! volume normalization and a soft limiter. Plus an honest position in the track: rodio's built-in one
 //! counts real time, so at speed ≠ 1 the seek bar would be wrong.
 //!
@@ -14,6 +14,8 @@ pub const BANDS: [f32; 10] = [31.0, 62.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub speed: f32,
+    /// change the speed without changing the pitch (time-stretch) instead of like a tape
+    pub keep_pitch: bool,
     pub eq_on: bool,
     /// band gains, dB (−12…+12)
     pub eq: [f32; 10],
@@ -27,7 +29,7 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    fn default() -> Self { Self { speed: 1.0, eq_on: false, eq: [0.0; 10], normalize: false, preamp: 0.0, q: 1.1, peq: Vec::new() } }
+    fn default() -> Self { Self { speed: 1.0, keep_pitch: false, eq_on: false, eq: [0.0; 10], normalize: false, preamp: 0.0, q: 1.1, peq: Vec::new() } }
 }
 
 /// Settings shared by all tracks (changed from the UI).
@@ -95,6 +97,102 @@ impl Biquad {
 const MAX_CH: usize = 8;
 const SPAN: usize = 2048;
 
+/// WSOLA time-stretch: plays `speed` times faster or slower at the same pitch. Each step takes a piece of the input
+/// near where it should be (the analysis position moves `hop × speed`), shifted by up to `tol` frames to where it
+/// best continues what was played (cross-correlation), and cross-fades it in over `hop` frames.
+struct Stretch {
+    ch: usize,
+    hop: usize,
+    tol: usize,
+    /// input frames (interleaved), `start` = the absolute index of the first one
+    buf: Vec<f32>,
+    start: usize,
+    /// absolute index of the input frame the next piece should start near
+    ana: f64,
+    /// where the piece being played started (absolute)
+    prev: usize,
+    /// output frames ready (interleaved) and how many were handed out
+    out: Vec<f32>,
+    out_i: usize,
+    /// the input ran out
+    ended: bool,
+    fade: Vec<f32>,
+}
+
+impl Stretch {
+    fn new(ch: usize, rate: u32) -> Self {
+        let hop = ((rate as usize) / 86).clamp(128, 1024) & !1; // ≈ 12 ms (512 at 44.1 kHz): pieces of ≈ 23 ms
+        let fade = (0..hop).map(|i| { let x = (i as f32 + 0.5) / hop as f32; (x * PI / 2.0).sin().powi(2) }).collect();
+        Self { ch, hop, tol: hop / 2, buf: Vec::new(), start: 0, ana: 0.0, prev: 0, out: Vec::new(), out_i: 0, ended: false, fade }
+    }
+
+    /// A fresh stretcher for input read from now on (`_secs` only documents where: positions are relative).
+    fn restart(ch: usize, rate: u32, _secs: f64) -> Self { Self::new(ch, rate) }
+
+    /// Have input frames up to (absolute) `end`; false if the input ended before.
+    fn fill<I: Iterator<Item = f32>>(&mut self, src: &mut I, end: usize) -> bool {
+        while self.start + self.buf.len() / self.ch < end {
+            if self.ended { return false; }
+            for _ in 0..self.ch { match src.next() { Some(x) => self.buf.push(x), None => { self.ended = true; let n = self.buf.len() / self.ch * self.ch; self.buf.truncate(n); return false; } } }
+        }
+        true
+    }
+
+    fn mono(&self, abs: usize) -> f32 {
+        let i = (abs - self.start) * self.ch;
+        self.buf[i..i + self.ch].iter().sum::<f32>()
+    }
+
+    /// One step: `hop` output frames into `out`. False at the end of the input.
+    fn step<I: Iterator<Item = f32>>(&mut self, src: &mut I, speed: f32) -> bool {
+        let (hop, tol, ch) = (self.hop, self.tol, self.ch);
+        // the natural continuation of the piece playing now
+        let cont = self.prev + hop;
+        let want = (self.ana.round() as usize).max(self.start + tol);
+        let lo = want - tol;
+        let have_all = self.fill(src, (want + tol + hop).max(cont + hop));
+        let avail = self.start + self.buf.len() / ch;
+        if avail < cont + hop { return false; }
+        // the best place near `want`: the piece that continues `cont…cont+hop` most alike (every 4th frame compared)
+        let hi = (want + tol).min(avail.saturating_sub(hop));
+        let mut best = (f32::MIN, cont.clamp(lo, hi.max(lo)));
+        if have_all || hi > lo {
+            let tpl: Vec<f32> = (0..hop).step_by(4).map(|i| self.mono(cont + i)).collect();
+            for k in lo..=hi.max(lo) {
+                if k + hop > avail { break; }
+                let (mut xy, mut yy) = (0.0f32, 1e-9f32);
+                for (j, t) in tpl.iter().enumerate() { let y = self.mono(k + j * 4); xy += t * y; yy += y * y; }
+                let score = xy / yy.sqrt();
+                if score > best.0 { best = (score, k); }
+            }
+        }
+        let k = if best.1 + hop <= avail { best.1 } else { cont };
+        self.out.clear();
+        self.out_i = 0;
+        for i in 0..hop {
+            let w = self.fade[i];
+            let (a, b) = ((cont + i - self.start) * ch, (k + i - self.start) * ch);
+            for c in 0..ch { self.out.push(self.buf[a + c] * (1.0 - w) + self.buf[b + c] * w); }
+        }
+        self.prev = k;
+        self.ana += hop as f64 * speed as f64;
+        // drop what no later step can reach
+        let keep = (self.prev + hop).min((self.ana as usize).saturating_sub(tol)).max(self.start);
+        let drop = (keep - self.start) * ch;
+        if drop >= 8192 { self.buf.drain(..drop); self.start = keep; }
+        true
+    }
+
+    /// The next output frame into `frame`; false at the end.
+    fn next<I: Iterator<Item = f32>>(&mut self, src: &mut I, speed: f32, frame: &mut [f32]) -> bool {
+        if self.out_i >= self.out.len() && !self.step(src, speed) { return false; }
+        let i = self.out_i;
+        frame[..self.ch].copy_from_slice(&self.out[i..i + self.ch]);
+        self.out_i += self.ch;
+        true
+    }
+}
+
 pub struct Fx<S: Source> {
     inner: S,
     shared: Shared,
@@ -119,6 +217,8 @@ pub struct Fx<S: Source> {
     replaygain: Option<f32>,
     /// mono samples collected for the visualizer, handed over in batches (one lock per batch, not per sample)
     tap_buf: Vec<f32>,
+    /// time-stretch, while the speed changes without the pitch
+    stretch: Option<Stretch>,
 }
 
 impl<S: Source> Fx<S> {
@@ -126,7 +226,7 @@ impl<S: Source> Fx<S> {
         let (settings, version) = shared.snapshot();
         let mut fx = Self {
             inner, shared, pos, version: u64::MAX, settings, ch: 2, rate: 44100, left: 0, frame_i: 0,
-            filters: Vec::new(), state: Vec::new(), ms: 0.0, gain: 1.0, heard: 0.0, secs: 0.0, frame: [0.0; MAX_CH], replaygain: None, tap_buf: Vec::with_capacity(crate::viz::BATCH),
+            filters: Vec::new(), state: Vec::new(), ms: 0.0, gain: 1.0, heard: 0.0, secs: 0.0, frame: [0.0; MAX_CH], replaygain: None, tap_buf: Vec::with_capacity(crate::viz::BATCH), stretch: None,
         };
         fx.version = version.wrapping_sub(1);
         fx.pos.set(0.0);
@@ -161,17 +261,30 @@ impl<S: Source> Fx<S> {
             self.version = v;
             if eq_changed || fmt_changed || self.filters.is_empty() == (self.settings.eq_on || !self.settings.peq.is_empty()) { self.rebuild(); }
         }
-        let inner_left = self.inner.current_span_len().unwrap_or(usize::MAX);
+        // time-stretch on, off, or the format changed under it (a few ms of buffered input are skipped when it goes off)
+        let want = self.stretching();
+        if !want || fmt_changed || self.stretch.as_ref().is_some_and(|s| s.ch != self.ch) {
+            if self.stretch.is_some() && want { self.stretch = Some(Stretch::restart(self.ch, self.rate, self.secs)); } else if !want { self.stretch = None; }
+        }
+        if want && self.stretch.is_none() { self.stretch = Some(Stretch::restart(self.ch, self.rate, self.secs)); }
+        let inner_left = if self.stretch.is_some() { usize::MAX } else { self.inner.current_span_len().unwrap_or(usize::MAX) };
         let per = SPAN * self.ch;
         self.left = inner_left.min(per).max(self.ch);
         self.left -= self.left % self.ch.max(1);
         if self.left == 0 { self.left = self.ch; }
     }
 
+    fn stretching(&self) -> bool { self.settings.keep_pitch && (self.settings.speed - 1.0).abs() > 0.01 }
+
     fn process_frame(&mut self) -> bool {
         let ch = self.ch;
-        for c in 0..ch {
-            match self.inner.next() { Some(x) => self.frame[c] = x, None => return false }
+        let speed = self.settings.speed.clamp(0.5, 2.0);
+        if let Some(st) = &mut self.stretch {
+            if !st.next(&mut self.inner, speed, &mut self.frame) { return false; }
+        } else {
+            for c in 0..ch {
+                match self.inner.next() { Some(x) => self.frame[c] = x, None => return false }
+            }
         }
         // equalizer
         for (bi, f) in self.filters.iter().enumerate() {
@@ -208,7 +321,8 @@ impl<S: Source> Fx<S> {
             if needs_limit && y.abs() > 0.9 { y = y.signum() * (0.9 + 0.1 * ((y.abs() - 0.9) / 0.1).tanh()); }
             self.frame[c] = y;
         }
-        self.secs += dt as f64;
+        // track time: a stretched frame stands for `speed` frames of the track
+        self.secs += dt as f64 * if self.stretch.is_some() { speed as f64 } else { 1.0 };
         if self.frame_i % 256 == 0 { self.pos.set(self.secs); }
         self.tap_buf.push(self.frame[..ch].iter().sum::<f32>() / ch as f32);
         if self.tap_buf.len() >= crate::viz::BATCH { self.shared.tap.push(&self.tap_buf, self.rate); self.tap_buf.clear(); }
@@ -236,7 +350,8 @@ impl<S: Source> Source for Fx<S> {
     fn channels(&self) -> rodio::ChannelCount { std::num::NonZero::new(self.ch as u16).unwrap_or(std::num::NonZero::<u16>::MIN) }
     /// speed = sample rate times the factor (pitch changes along with speed)
     fn sample_rate(&self) -> rodio::SampleRate {
-        let r = (self.rate as f32 * self.settings.speed.clamp(0.5, 2.0)).round() as u32;
+        let f = if self.stretching() { 1.0 } else { self.settings.speed.clamp(0.5, 2.0) };
+        let r = (self.rate as f32 * f).round() as u32;
         std::num::NonZero::new(r.max(1000)).unwrap_or(std::num::NonZero::<u32>::MIN)
     }
     fn total_duration(&self) -> Option<Duration> { self.inner.total_duration() }
@@ -246,6 +361,7 @@ impl<S: Source> Source for Fx<S> {
         self.pos.set(self.secs);
         self.frame_i = 0;
         self.left = 0;
+        if self.stretch.is_some() { self.stretch = Some(Stretch::restart(self.ch, self.rate, self.secs)); }
         for s in &mut self.state { *s = [[0.0; 4]; MAX_CH]; }
         Ok(())
     }
@@ -274,6 +390,28 @@ mod tests {
     }
 
     fn rms(v: &[f32]) -> f32 { (v.iter().map(|x| x * x).sum::<f32>() / v.len() as f32).sqrt() }
+
+    /// Zero crossings per second of the left channel: the pitch.
+    fn crossings(v: &[f32], secs: f32) -> f32 { v.chunks(2).map(|f| f[0]).collect::<Vec<_>>().windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count() as f32 / secs }
+
+    #[test]
+    fn keeps_the_pitch_at_another_speed() {
+        for speed in [1.5f32, 0.75] {
+            let sh = Shared::default();
+            sh.set(Settings { speed, keep_pitch: true, ..Default::default() });
+            let pos = Pos::default();
+            let fx = Fx::new(tone(440.0, 2.0), sh, pos.clone());
+            assert_eq!(fx.sample_rate().get(), 44100, "the rate stays: the pitch doesn't change");
+            let out: Vec<f32> = fx.collect();
+            let secs = out.len() as f32 / 2.0 / 44100.0;
+            assert!((secs - 2.0 / speed).abs() < 0.05, "{speed}: {secs} s");
+            let f = crossings(&out[8820..out.len() - 8820], secs - 0.2); // 0.1 s off each end
+            assert!((f - 440.0).abs() < 6.0, "{speed}: {f} Hz");
+            // no clicks: the level stays even
+            assert!((rms(&out[8820..out.len() - 8820]) - 0.3535).abs() < 0.03, "{speed}: rms {}", rms(&out[8820..out.len() - 8820]));
+            assert!((pos.get() - 2.0).abs() < 0.05, "{speed}: track time {}", pos.get());
+        }
+    }
 
     #[test]
     fn passthrough_and_position() {

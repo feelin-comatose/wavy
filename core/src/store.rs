@@ -201,6 +201,8 @@ pub struct Settings {
     pub close_to_tray: bool,
     /// Sound: speed (1.0 — as is), crossfade in seconds (0 — off), volume normalization, equalizer.
     pub speed: f32,
+    /// the speed keeps the pitch (time-stretch) instead of changing it like a tape; books and podcasts always do
+    pub keep_pitch: bool,
     pub crossfade: f32,
     pub normalize: bool,
     pub eq_on: bool,
@@ -253,7 +255,7 @@ pub struct Settings {
 }
 impl Default for Settings {
     fn default() -> Self {
-        Self { volume: 0.8, shuffle: false, shuffle_opts: Default::default(), look: Default::default(), behavior: Default::default(), repeat: "off".into(), discord: Default::default(), overlay: Default::default(), overlay_window: Default::default(), auto_update: true, lang: "en".into(), theme: "dark".into(), accent: String::new(), background: String::new(), background_dim: 0.75, background_blur: false, addons: Vec::new(), audio_device: String::new(), watch_folders: Vec::new(), visualizer: true, romaji: false, spotify: Default::default(), sort: HashMap::new(), last_build: None, mini: false, mini_pos: None, close_to_tray: false, speed: 1.0, crossfade: 0.0, normalize: false, eq_on: false, eq: [0.0; 10], hifi: Default::default(), anime_autoskip: false, anime_next: true, shiki: Default::default(), twitch_channel: String::new(), twitch_sr: false, twitch_max_min: 10, twitch_account: Default::default(), twitch_skip_votes: 3, twitch_reward: String::new(), now_playing_file: false, cache_limit_gb: 0, wifi_sync: false, wifi_pin: String::new(), yt_cookies: String::new(), yt_account: false, hotkeys: HashMap::new(), lastfm: Default::default(), listenbrainz: Default::default(), anilist: Default::default(), subsonic: Default::default(), backup_dir: String::new(), last_backup: 0, podcasts: Default::default(), tag_fix: Default::default(), together: Default::default() }
+        Self { volume: 0.8, shuffle: false, shuffle_opts: Default::default(), look: Default::default(), behavior: Default::default(), repeat: "off".into(), discord: Default::default(), overlay: Default::default(), overlay_window: Default::default(), auto_update: true, lang: "en".into(), theme: "dark".into(), accent: String::new(), background: String::new(), background_dim: 0.75, background_blur: false, addons: Vec::new(), audio_device: String::new(), watch_folders: Vec::new(), visualizer: true, romaji: false, spotify: Default::default(), sort: HashMap::new(), last_build: None, mini: false, mini_pos: None, close_to_tray: false, speed: 1.0, keep_pitch: false, crossfade: 0.0, normalize: false, eq_on: false, eq: [0.0; 10], hifi: Default::default(), anime_autoskip: false, anime_next: true, shiki: Default::default(), twitch_channel: String::new(), twitch_sr: false, twitch_max_min: 10, twitch_account: Default::default(), twitch_skip_votes: 3, twitch_reward: String::new(), now_playing_file: false, cache_limit_gb: 0, wifi_sync: false, wifi_pin: String::new(), yt_cookies: String::new(), yt_account: false, hotkeys: HashMap::new(), lastfm: Default::default(), listenbrainz: Default::default(), anilist: Default::default(), subsonic: Default::default(), backup_dir: String::new(), last_backup: 0, podcasts: Default::default(), tag_fix: Default::default(), together: Default::default() }
     }
 }
 
