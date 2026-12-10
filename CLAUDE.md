@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Wavy is a music and anime player. There is a desktop app (Rust, egui; Windows primary, Linux works) and an Android app (Kotlin, Jetpack Compose, Media3). Code comments and commit messages are in English (so the project is easy to fork). The default UI language is English (new installs; existing ones keep their saved `lang`); every user-visible string exists in English and Russian (see "Translations").
+Wavy is a music and anime player. There is a desktop app (Rust, egui; Windows primary, Linux works, macOS on Apple Silicon builds in CI but is barely tested) and an Android app (Kotlin, Jetpack Compose, Media3). Code comments and commit messages are in English (so the project is easy to fork). The default UI language is English (new installs; existing ones keep their saved `lang`); every user-visible string exists in English and Russian (see "Translations").
 
 ## Commands
 
@@ -32,7 +32,7 @@ Android (from `android/`):
 
 ## Release and auto-update
 
-Every push to `main` runs `.github/workflows/release.yml`. It runs `wavy-core` tests, then builds `Wavy.exe` on Windows and `ffmpeg.exe` (from `scripts/build-ffmpeg.sh`). On Linux it runs `LogicTest` and builds a signed `Wavy.apk`, and the `memory` job runs `scripts/mem-check.py` and the `wavy-native` tests; if that fails (a test, or over 100 MB while playing music), nothing is released. It then publishes GitHub release `build-<run_number>`. The build number is baked in: `WAVY_BUILD` env for Rust (`native/src/update.rs`) and `-PwavyBuild` for Android (`versionCode`). Both apps compare it with the latest release and update themselves, so a local build (no `WAVY_BUILD`) never auto-updates. Pushing to `main` therefore ships to users.
+Every push to `main` runs `.github/workflows/release.yml`. It runs `wavy-core` tests, then builds `Wavy.exe` on Windows and `ffmpeg.exe` (from `scripts/build-ffmpeg.sh`). On Linux it runs `LogicTest` and builds a signed `Wavy.apk`, and the `memory` job runs `scripts/mem-check.py` and the `wavy-native` tests; if that fails (a test, or over 100 MB while playing music), nothing is released. A `macos` job builds `Wavy-macos.zip` and `Wavy-macos-arm64` best-effort (`continue-on-error`: it never blocks a release). It then publishes GitHub release `build-<run_number>`. The build number is baked in: `WAVY_BUILD` env for Rust (`native/src/update.rs`) and `-PwavyBuild` for Android (`versionCode`). Both apps compare it with the latest release and update themselves, so a local build (no `WAVY_BUILD`) never auto-updates. Pushing to `main` therefore ships to users. Since the Windows job runs the `wavy-core` tests, tests must not assume `/` as the path separator (compare `PathBuf`s, or turn `\` into `/` before comparing strings).
 
 **Commit messages are user-facing:** after an auto-update the desktop app shows the titles and descriptions of the new commits as "What's new" (`native/src/update.rs`, service lines like `Co-Authored-By:` are dropped). Write them for users: a short title, then what changed for them.
 
@@ -63,7 +63,8 @@ Every push to `main` runs `.github/workflows/release.yml`. It runs `wavy-core` t
 - **`native`** is the executable:
   - `main.rs` is very large and holds the whole egui app.
   - A large page can live in its own module that does `use super::*` and adds an `impl App` block. Child modules see `main.rs`'s private items. Example: `foryou.rs`.
-  - Also: `theme.rs` (color themes, `th()`), `player.rs`/`fx.rs` (rodio audio and effects; `fx` also feeds `viz.rs`, the spectrum visualizer), `video.rs` (OpenH264, falls back to the downloaded ffmpeg), `tray.rs`, `hotkeys.rs`, `instance.rs`, `update.rs`, `export.rs`, `recap.rs`.
+  - Also: `theme.rs` (color themes, `th()`), `player.rs`/`fx.rs` (rodio audio and effects; `fx` also feeds `viz.rs`, the spectrum visualizer), `video.rs` (OpenH264, falls back to the downloaded ffmpeg), `tray.rs`, `hotkeys.rs`, `instance.rs`, `update.rs`, `export.rs`, `recap.rs`, `hifi.rs` (Sound panel: AutoEq headphone correction, ReplayGain mode, exclusive output), `wasapi.rs` (Windows-only WASAPI exclusive output for local files; it bypasses `fx`).
+  - Pages in their own modules: `artist.rs`, `foryou.rs`, `folders.rs`, `podcasts.rs`, `tagfix.rs`, `listen.rs`, `docs.rs`, `prefs.rs` (settings).
 - **UI/event pattern in `main.rs`** (immediate-mode egui):
   - UI code pushes `Act` values into `acts`.
   - `App::apply(Act, ctx)` executes them.
@@ -76,6 +77,7 @@ Every push to `main` runs `.github/workflows/release.yml`. It runs `wavy-core` t
   - New `Settings` fields need a default in `impl Default` (`#[serde(default)]`), so old `library.json` files still load.
 - **Playback** (`load_current` → `fetch_audio` in `main.rs`): radio connects separately (`Bg::RadioReady`), server (`subsonic`) tracks stream straight into the cache. YouTube is a cascade: complete cache file → rustypipe direct URL → yt-dlp streaming into the cache → full download. Playback starts once ~200 KB are available. If a video is gone or 18+, `spotify::find_replacements` substitutes another video under the same track id, so playlists and likes survive. Browser cookies are optional.
 - **rustypipe** runs on a single-worker shared tokio runtime (`youtube::rt()`). The YouTube Music account uses a separate rustypipe client with cookies (`YouTube.acc`), so the account never touches playback requests.
+- **Vendored rustypipe:** `Cargo.toml` `[patch.crates-io]` points rustypipe at `vendor/rustypipe` (0.11.4 with one fix: `new_visitor_data` returns an error instead of `unwrap()`, which aborted the whole app under `panic = "abort"` when the network failed). See `vendor/README.md`; drop the patch once upstream fixes it, and re-apply the fix if you bump the version.
 - **Other top-level folders:**
   - `overlay/`: the OBS overlay's HTML/CSS/JS, compiled into `core/src/overlay.rs` with `include_str!`.
   - `addons/`: example addons (Python). `esp32-display` also holds an Arduino sketch built with `arduino-cli`, which `.claude/settings.json` allows.
@@ -83,8 +85,8 @@ Every push to `main` runs `.github/workflows/release.yml`. It runs `wavy-core` t
   - Point `HOME`/`XDG_*` at a temp dir with your own `library.json`.
   - Start it under Xvfb.
   - Drive it with `xdotool` or the addon API (token in `<data_dir>/addons/api-token`).
-- **In cloud containers**, YouTube refuses playback from datacenter IPs ("Sign in to confirm you're not a bot"), so YouTube tracks stay on "loading…". rustypipe metadata calls (search, radio, playlists) still work.
-- **Single instance:** the app binds `127.0.0.1:37391`. A second launch asks the first to show its window. A launch with `--restarted` (after an update) tells the old process to quit.
+- **In cloud containers**, YouTube refuses playback from datacenter IPs ("Sign in to confirm you're not a bot"), so YouTube tracks stay on "loading…". rustypipe metadata calls (search, radio, playlists) usually still work, but a container's IP can also get blocked outright (HTTP 403 on everything); then online features can't be checked there.
+- **Single instance:** the app binds `127.0.0.1:37391`. A second launch asks the first to show its window. A launch with `--restarted` (after an update) tells the old process to quit. The `instance::tests::second_start_asks_first` test fails while any other Wavy (a headless test run, another worktree) holds that port.
 
 ## Translations
 
@@ -123,6 +125,10 @@ A separate Kotlin implementation with no shared code. Several algorithms are del
 - **Layout:**
   - `ui/AppState.kt` holds background operations and cross-screen state.
   - `player/PlayerConn.kt` wraps the Media3 controller.
+  - `player/PlaybackService.kt` is a `MediaLibraryService`: its browse tree (`AutoTree.kt`, free of Android types so it's unit-tested; `AutoLibrary.kt` maps it to Media3) serves Android Auto. Auto loads artwork only from `content://`, hence `ArtProvider.kt`.
+  - Casting (`Cast.kt`): `CastBridge` swaps ExoPlayer for Media3's `CastPlayer`; `CastServer.kt` serves audio to the cast device over the LAN through the player's own data sources (`Media.dataSources()`), with a random token in every URL.
+  - The home-screen widget is a plain `AppWidgetProvider` + `RemoteViews` (`widget/PlayerWidget.kt`); its system-shown labels live in `res/values*/strings.xml`, everything at runtime uses `L()`.
+  - Logic tests run without Robolectric; if Gradle can't resolve the test classpath offline, they can be run with plain JUnit from `android/app` (`MarkdownLogicTest` reads `../../docs`).
   - YouTube goes through NewPipeExtractor in `yt/`.
 
 ## Product constraints
