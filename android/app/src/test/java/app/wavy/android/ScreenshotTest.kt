@@ -103,6 +103,7 @@ class ScreenshotTest {
     @Test fun search() = shot("4-search") { SearchScreen {} }
     @Test fun player() = shot("5-player") { FullPlayer {} }
     @Test fun settings() = shot("6-settings") { SettingsScreen({}, {}, {}, {}) }
+    @Test fun musicServer() = themed("dark", "server") { androidx.compose.foundation.layout.Column { app.wavy.android.ui.ServerSection(app.wavy.android.data.SubsonicServer()); app.wavy.android.ui.ServerSection(app.wavy.android.data.SubsonicServer("https://music.example.com", "anna", "s", "t")) } }
     @Test fun equalizer() {
         Store.settings { it.copy(eqOn = true, eq = listOf(3f, 2f, 1f, 0f, 0f, 0f, 1f, 2f, 1f, 0f), hifi = app.wavy.android.data.Hifi(headphones = "Sennheiser HD 600", headphonesSource = "oratory1990", preamp = -6.5f,
             peq = listOf(app.wavy.android.data.PeqFilter(true, "ls", 105f, 5.5f, 0.7f), app.wavy.android.data.PeqFilter(true, "pk", 2532f, -3.1f, 2.06f), app.wavy.android.data.PeqFilter(false, "hs", 10000f, -2f, 0.7f)))) }

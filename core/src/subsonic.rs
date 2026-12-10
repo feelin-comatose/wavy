@@ -29,6 +29,9 @@ pub fn current() -> Option<Server> { CURRENT.read().unwrap().clone() }
 
 fn md5hex(s: &str) -> String { format!("{:x}", Md5::digest(s.as_bytes())) }
 
+/// The token the API signs requests with: md5(password + salt).
+pub fn token(password: &str, salt: &str) -> String { md5hex(&format!("{password}{salt}")) }
+
 /// Query string with the auth parameters (the token, never the password).
 fn auth_query(s: &Server) -> String {
     let enc = |v: &str| url::form_urlencoded::byte_serialize(v.as_bytes()).collect::<String>();
@@ -55,7 +58,7 @@ pub fn connect(url: &str, user: &str, password: &str) -> Result<Server, String> 
     let mut url = url.trim().trim_end_matches('/').to_string();
     if !url.starts_with("http://") && !url.starts_with("https://") { url = format!("https://{url}"); }
     let salt = sha16(format!("{}{}{url}", now_ms(), std::process::id()).as_bytes());
-    let s = Server { token: md5hex(&format!("{password}{salt}")), url, user: user.trim().to_string(), salt };
+    let s = Server { token: token(password, &salt), url, user: user.trim().to_string(), salt };
     api(&s, "ping", "")?;
     Ok(s)
 }

@@ -13,6 +13,9 @@ object Media {
         t.isLocal -> t.path ?: ""
         // internet radio: its own scheme — resolved when played, never cached (the stream is endless)
         t.type == "radio" -> "wavyradio://" + Uri.encode(t.url ?: "")
+        // own music server: cached like YouTube; the address comes from settings when played (the server may move)
+        // (the track id in the query keeps the cache key apart for the same song id on two servers)
+        t.type == "subsonic" -> "wavy://sub/" + Uri.encode(app.wavy.android.data.Subsonic.parseRef(t.url ?: "")?.first ?: "") + "?k=" + t.id
         // downloaded for offline — play from the file
         t.videoId != null && app.wavy.android.data.Offline.file(t.videoId) != null -> Uri.fromFile(app.wavy.android.data.Offline.file(t.videoId)).toString()
         t.videoId != null -> "wavy://yt/${t.videoId}"
@@ -69,6 +72,11 @@ object Media {
     /** Replace wavy://… with the direct stream URL (called by ExoPlayer on a background thread). */
     fun resolve(spec: DataSpec): DataSpec {
         if (spec.uri.scheme == "wavyradio") return spec.withUri(Uri.parse(radioStream(Uri.decode(spec.uri.toString().removePrefix("wavyradio://")))))
+        if (spec.uri.scheme == "wavy" && spec.uri.host == "sub") {
+            val srv = app.wavy.android.data.Store.lib.value.settings.subsonic
+            if (!srv.connected) throw java.io.IOException(app.wavy.android.data.L("Сервер с музыкой не подключён (Настройки → Свой сервер)", "The music server isn't connected (Settings → Own music server)"))
+            return spec.withUri(Uri.parse(app.wavy.android.data.Subsonic.streamUrl(srv, Uri.decode(spec.uri.encodedPath?.removePrefix("/") ?: ""))))
+        }
         val key = streamKey(spec.uri) ?: return spec
         return spec.withUri(Uri.parse(YouTube.audioStream(key)))
     }

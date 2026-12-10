@@ -107,6 +107,7 @@ class CastBridge(
     private fun mimeOf(t: Track): String = when {
         t.isLocal -> t.path?.let { runCatching { ctx.contentResolver.getType(Uri.parse(it)) }.getOrNull() } ?: if (t.video) "video/mp4" else "audio/mpeg"
         t.type == "radio" -> "audio/mpeg"
+        t.type == "subsonic" -> app.wavy.android.data.Subsonic.mime(app.wavy.android.data.Subsonic.parseRef(t.url ?: "")?.second ?: "mp3")
         else -> "audio/mp4" // YouTube: m4a is preferred (YouTube.audioStream)
     }
 

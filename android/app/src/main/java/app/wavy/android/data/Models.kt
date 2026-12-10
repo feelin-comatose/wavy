@@ -7,7 +7,7 @@ import kotlinx.serialization.json.Json
 @Serializable
 data class Track(
     val id: String,
-    val type: String, // local | youtube | stream
+    val type: String, // local | youtube | stream | radio | subsonic
     val path: String? = null, // for local: content:// URI
     val videoId: String? = null,
     val url: String? = null,
@@ -36,7 +36,8 @@ data class Playlist(
     val source: String? = null,
     val createdAt: Long = 0,
 ) {
-    val isRemote get() = source?.startsWith("http") == true
+    /** imported from a link or the own music server: "Sync" fetches it again */
+    val isRemote get() = source?.startsWith("http") == true || source?.startsWith("subsonic:") == true
 }
 
 @Serializable
@@ -75,6 +76,8 @@ data class Settings(
     val eq: List<Float> = List(10) { 0f },
     /** Sound: preamp, parametric equalizer, AutoEq headphone correction (data/Peq.kt) */
     val hifi: Hifi = Hifi(),
+    /** own music server (data/Subsonic.kt); the same field as on the PC */
+    val subsonic: SubsonicServer = SubsonicServer(),
 )
 
 /** Listen together: the name others see ("" — the phone's model), own relay ("" — the public default), guests may add songs. */

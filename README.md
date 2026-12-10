@@ -132,6 +132,7 @@ A native app (Kotlin, Jetpack Compose, Media3) in the `android/` folder.
 - **PC remote**: control Wavy on the computer over Wi-Fi.
 - **Listen together** with friends on a PC or phone: Settings → "Listen together", or open an invite link.
 - **Equalizer**: 10 bands with presets, a preamp, parametric filters (load and save EqualizerAPO / AutoEq `ParametricEQ.txt` files) and AutoEq headphone correction (Settings → Equalizer), the same as on the PC.
+- **Your own music server** (Subsonic API: Navidrome, Gonic, Airsonic…): Settings → Own music server, then import its playlists and albums; songs stream in original quality and are cached.
 - **Offline**: the "Download" button in a playlist saves YouTube tracks to the phone.
 - **Auto-update**: checks Releases on launch and offers to install the new version.
 

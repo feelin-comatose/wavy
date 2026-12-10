@@ -4,6 +4,8 @@ import app.wavy.android.data.AnimeParse
 import app.wavy.android.data.Library
 import app.wavy.android.data.Lyrics
 import app.wavy.android.data.Peq
+import app.wavy.android.data.Subsonic
+import app.wavy.android.data.SubsonicServer
 import app.wavy.android.data.Store
 import app.wavy.android.data.Together
 import app.wavy.android.data.Track
@@ -52,6 +54,27 @@ class ParityLogicTest {
             if (got != want) "${c.s("name")}\n  ждали $want\n  вышло $got" else null
         }
         assertTrue(bad.joinToString("\n"), bad.isEmpty())
+    }
+
+    @Test fun subsonicApi() {
+        for (c in cases("subsonic")) {
+            val sv = c["server"]!!.jsonObject
+            val srv = SubsonicServer(sv.s("url"), sv.s("user"), sv.s("salt"), Subsonic.token(sv.s("password"), sv.s("salt")))
+            assertEquals(c.s("token"), srv.token)
+            assertEquals(c.s("methodUrl"), Subsonic.methodUrl(srv, c.s("method"), c.s("params")))
+            assertEquals(c.s("streamUrl"), Subsonic.streamUrl(srv, c.s("stream")))
+            val t = Subsonic.songTrack(srv, c["song"]!!.jsonObject)
+            val w = c["track"]!!.jsonObject
+            assertEquals(listOf(w.s("id"), "subsonic", w.s("url"), w.s("title"), w.s("artist"), w.s("album")), listOf(t.id, t.type, t.url, t.title, t.artist, t.album))
+            assertEquals(w["duration"]!!.jsonPrimitive.double, t.duration, 0.0)
+            assertEquals((w["cover"] as? JsonPrimitive)?.contentOrNull, t.cover)
+        }
+        val dir = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "testdata/parity").isDirectory }
+        for (r in json.parseToJsonElement(File(dir, "testdata/parity/subsonic.json").readText()).jsonObject["refs"]!!.jsonArray) {
+            val a = r.jsonArray
+            val want = (a[1] as? JsonPrimitive)?.contentOrNull?.let { it to a[2].jsonPrimitive.content }
+            assertEquals(a[0].jsonPrimitive.content, want, Subsonic.parseRef(a[0].jsonPrimitive.content))
+        }
     }
 
     @Test fun autoEqParametric() {

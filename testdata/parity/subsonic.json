@@ -1,0 +1,88 @@
+{
+ "about": "Subsonic API: the token (md5(password + salt)), request addresses, server songs → library tracks, song references. core/src/subsonic.rs and data/Subsonic.kt.",
+ "cases": [
+  {
+   "server": {
+    "url": "https://music.example.com",
+    "user": "me & you",
+    "salt": "abc",
+    "password": "secret"
+   },
+   "token": "c42b93a1ac3b382e88071510296a96ce",
+   "method": "getAlbum",
+   "params": "id=7",
+   "methodUrl": "https://music.example.com/rest/getAlbum.view?u=me+%26+you&t=c42b93a1ac3b382e88071510296a96ce&s=abc&v=1.16.1&c=Wavy&f=json&id=7",
+   "stream": "a b/ü",
+   "streamUrl": "https://music.example.com/rest/stream.view?u=me+%26+you&t=c42b93a1ac3b382e88071510296a96ce&s=abc&v=1.16.1&c=Wavy&f=json&id=a+b%2F%C3%BC",
+   "song": {
+    "id": "tr-1",
+    "title": "Undertow",
+    "artist": "Halcyon Drift",
+    "album": "Low Tide",
+    "duration": 199,
+    "suffix": "flac",
+    "coverArt": "al-3"
+   },
+   "track": {
+    "id": "sub_2ef0f62aea7a0961",
+    "url": "subsonic:tr-1.flac",
+    "title": "Undertow",
+    "artist": "Halcyon Drift",
+    "album": "Low Tide",
+    "duration": 199.0,
+    "cover": "https://music.example.com/rest/getCoverArt.view?u=me+%26+you&t=c42b93a1ac3b382e88071510296a96ce&s=abc&v=1.16.1&c=Wavy&f=json&id=al-3&size=300"
+   }
+  },
+  {
+   "server": {
+    "url": "http://192.168.1.5:4533/",
+    "user": "anna",
+    "salt": "x1y2",
+    "password": "пароль 1"
+   },
+   "token": "06aeef1ce7e6f206f7127ea1541412d9",
+   "method": "ping",
+   "params": "",
+   "methodUrl": "http://192.168.1.5:4533/rest/ping.view?u=anna&t=06aeef1ce7e6f206f7127ea1541412d9&s=x1y2&v=1.16.1&c=Wavy&f=json",
+   "stream": "42",
+   "streamUrl": "http://192.168.1.5:4533/rest/stream.view?u=anna&t=06aeef1ce7e6f206f7127ea1541412d9&s=x1y2&v=1.16.1&c=Wavy&f=json&id=42",
+   "song": {
+    "id": "42",
+    "title": "Без расширения",
+    "artist": "",
+    "duration": 61.5
+   },
+   "track": {
+    "id": "sub_8e74bbc1f3c0eb6a",
+    "url": "subsonic:42.mp3",
+    "title": "Без расширения",
+    "artist": "",
+    "album": "",
+    "duration": 61.5,
+    "cover": null
+   }
+  }
+ ],
+ "refs": [
+  [
+   "subsonic:tr-1.flac",
+   "tr-1",
+   "flac"
+  ],
+  [
+   "subsonic:noext",
+   "noext",
+   "mp3"
+  ],
+  [
+   "subsonic:a.b.ogg",
+   "a.b",
+   "ogg"
+  ],
+  [
+   "https://x",
+   null,
+   null
+  ]
+ ]
+}

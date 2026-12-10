@@ -138,6 +138,7 @@ fun SettingsScreen(
         }
 
         EqSection(s)
+        ServerSection(s.subsonic)
         LookSection(s.look)
         BehaviorSection(s.behavior)
         ShuffleSection(s.shuffleOpts)

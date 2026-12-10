@@ -4,7 +4,8 @@ import kotlinx.serialization.Serializable
 
 /**
  * Playlist exchange between PC and phone: the wavy-export.json file (same format in both versions).
- * YouTube/Spotify/stream tracks and playlists are transferred; local files are not (each device has its own paths).
+ * YouTube/Spotify/stream tracks and playlists are transferred; local files are not (each device has its own paths),
+ * nor server songs (the other device may not have the server connected), the same as on the PC.
  */
 object Sync {
     @Serializable data class ExportPlaylist(val name: String, val source: String? = null, val tracks: List<Track>)
@@ -13,10 +14,12 @@ object Sync {
         val liked: List<String> = emptyList())
     data class Summary(val tracks: Int, val newPlaylists: Int, val updatedPlaylists: Int, val skippedLocal: Int)
 
+    private fun Track.portable() = !isLocal && type != "subsonic"
+
     fun export(lib: Library = Store.lib.value): String {
-        val portable = lib.tracks.values.filter { !it.isLocal }
-        val pls = lib.playlists.map { p -> ExportPlaylist(p.name, p.source, p.trackIds.mapNotNull { lib.tracks[it] }.filter { !it.isLocal }) }.filter { it.tracks.isNotEmpty() }
-        val liked = lib.liked.filter { id -> lib.tracks[id]?.isLocal == false }
+        val portable = lib.tracks.values.filter { it.portable() }
+        val pls = lib.playlists.map { p -> ExportPlaylist(p.name, p.source, p.trackIds.mapNotNull { lib.tracks[it] }.filter { it.portable() }) }.filter { it.tracks.isNotEmpty() }
+        val liked = lib.liked.filter { id -> lib.tracks[id]?.portable() == true }
         return json.encodeToString(Export.serializer(), Export(exportedAt = System.currentTimeMillis(), playlists = pls, tracks = portable, liked = liked))
     }
 

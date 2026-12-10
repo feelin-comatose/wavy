@@ -232,8 +232,13 @@ playlists add a Client ID and Client Secret from developer.spotify.com.
 
 ## Own music server
 
-**PC.** Navidrome, Jellyfin (Subsonic plugin), Airsonic, Gonic and other Subsonic-API servers:
-address, user, password. Only a key derived from the password is stored.
+**PC, phone.** Navidrome, Jellyfin (Subsonic plugin), Airsonic, Gonic and other Subsonic-API servers:
+address, user, password. Only a key derived from the password is stored, so the server has to accept
+that kind of sign-in (Subsonic API 1.13 and newer; Supysonic, for one, doesn't). **Import from the
+server…** lists its playlists and newest albums: one tap adds it as a playlist, and importing it again
+(or **Sync** in the playlist on the phone) refreshes it. Songs stream in their original quality and
+are kept in the cache for replays. Server songs don't travel between the PC and the phone with
+playlists: connect the server on each.
 
 ## Music folders
 

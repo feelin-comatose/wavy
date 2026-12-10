@@ -311,8 +311,27 @@ object AppState {
         if (missing.isNotEmpty()) notFound.value = NotFound(pid, missing)
     }
 
+    /** A playlist or album from the own music server → the library and a playlist; importing it again refreshes that playlist. */
+    fun importServer(id: String, album: Boolean, onDone: (String) -> Unit = {}) = bg(L("Загружаю с сервера…", "Loading from the server…")) {
+        val srv = Store.lib.value.settings.subsonic
+        val (name, tracks) = withContext(Dispatchers.IO) { app.wavy.android.data.Subsonic.songs(srv, id, album) }
+        Store.addTracks(tracks)
+        val source = "subsonic:${if (album) "album" else "playlist"}:$id"
+        val ids = tracks.map { it.id }
+        val pid = Store.lib.value.playlists.firstOrNull { it.source == source }?.id?.also { Store.setPlaylistTracks(it, ids) }
+            ?: Store.createPlaylist(name, ids, source).id
+        say(L("С сервера: «$name», треков: ${tracks.size}", "From the server: “$name”, ${tracks.size} track(s)"))
+        onDone(pid)
+    }
+
     fun syncPlaylist(id: String) {
         val p = Store.lib.value.playlists.firstOrNull { it.id == id } ?: return
+        // a server playlist or album: fetched again from the server
+        p.source?.removePrefix("subsonic:")?.takeIf { it.length < p.source.length }?.let { r ->
+            val (kind, sid) = r.substringBefore(':') to r.substringAfter(':')
+            importServer(sid, kind == "album")
+            return
+        }
         val src = p.source?.takeIf { it.startsWith("http") } ?: return say(L("У плейлиста нет ссылки-источника", "The playlist has no source link"))
         bg(L("Синхронизирую «${p.name}»…", "Syncing “${p.name}”…")) {
             val s = Store.lib.value.settings

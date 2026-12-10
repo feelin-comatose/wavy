@@ -146,3 +146,27 @@ fn autoeq_parametric() {
         }
     }
 }
+
+#[test]
+fn subsonic_api() {
+    use wavy_core::subsonic::{self, Server};
+    for c in cases("subsonic") {
+        let sv = &c["server"];
+        let srv = Server { url: s(&sv["url"]).into(), user: s(&sv["user"]).into(), salt: s(&sv["salt"]).into(), token: subsonic::token(s(&sv["password"]), s(&sv["salt"])) };
+        assert_eq!(srv.token, s(&c["token"]));
+        assert_eq!(subsonic::method_url(&srv, s(&c["method"]), s(&c["params"])), s(&c["methodUrl"]));
+        assert_eq!(subsonic::stream_url(&srv, s(&c["stream"])), s(&c["streamUrl"]));
+        let t = subsonic::song_track(&srv, &c["song"]);
+        let w = &c["track"];
+        assert_eq!((t.id.as_str(), t.kind.as_str(), t.url.as_deref(), t.title.as_str(), t.artist.as_str(), t.album.as_str()),
+            (s(&w["id"]), "subsonic", Some(s(&w["url"])), s(&w["title"]), s(&w["artist"]), s(&w["album"])));
+        assert_eq!(t.duration, w["duration"].as_f64().unwrap());
+        assert_eq!(t.cover.as_deref(), w["cover"].as_str());
+    }
+    let path = format!("{}/../testdata/parity/subsonic.json", env!("CARGO_MANIFEST_DIR"));
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    for r in v["refs"].as_array().unwrap() {
+        let want = r[1].as_str().map(|id| (id, r[2].as_str().unwrap()));
+        assert_eq!(subsonic::parse_ref(s(&r[0])), want);
+    }
+}
