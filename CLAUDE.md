@@ -125,6 +125,7 @@ A separate Kotlin implementation with no shared code. Several algorithms are del
 | `player/Shuffle.kt` | `shuffle.rs` | shuffle (`ShuffleOpts` settings, docs/shuffle.md); tests mirror each other |
 | `data/Together.kt` | `together.rs` | listen together: invite, encryption, messages, session and drift decisions (test vectors in `testdata/parity/together.json`) |
 | `net/Mqtt.kt` | `mqtt.rs` | MQTT-over-WebSocket relay client |
+| `data/Peq.kt`, `player/EqProcessor.kt` | `autoeq.rs`, `native/src/fx.rs` | equalizer: filters (RBJ biquads), EqualizerAPO text, AutoEq index (`testdata/parity/autoeq.json`) |
 
 - **Shared test cases.** `testdata/parity/*.json` holds input → expected output for these algorithms. Both `core/tests/parity.rs` and `ParityLogicTest.kt` read them, so a change on one side that the other lacks fails a test. When you change one of these algorithms, update the JSON and both implementations.
 - **Formats.** `Track` JSON fields match between platforms (camelCase; `type` is one of the track kinds above). Android plays `radio` through a `wavyradio://` address resolved in `player/Media.kt` (never cached); `subsonic` tracks aren't synced to it.

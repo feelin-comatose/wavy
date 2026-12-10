@@ -24,6 +24,7 @@ import app.wavy.android.ui.MiniPlayer
 import app.wavy.android.ui.PlaylistsScreen
 import app.wavy.android.ui.SearchScreen
 import app.wavy.android.ui.SettingsScreen
+import androidx.compose.foundation.verticalScroll
 import app.wavy.android.ui.WavyTheme
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.After
@@ -102,6 +103,11 @@ class ScreenshotTest {
     @Test fun search() = shot("4-search") { SearchScreen {} }
     @Test fun player() = shot("5-player") { FullPlayer {} }
     @Test fun settings() = shot("6-settings") { SettingsScreen({}, {}, {}, {}) }
+    @Test fun equalizer() {
+        Store.settings { it.copy(eqOn = true, eq = listOf(3f, 2f, 1f, 0f, 0f, 0f, 1f, 2f, 1f, 0f), hifi = app.wavy.android.data.Hifi(headphones = "Sennheiser HD 600", headphonesSource = "oratory1990", preamp = -6.5f,
+            peq = listOf(app.wavy.android.data.PeqFilter(true, "ls", 105f, 5.5f, 0.7f), app.wavy.android.data.PeqFilter(true, "pk", 2532f, -3.1f, 2.06f), app.wavy.android.data.PeqFilter(false, "hs", 10000f, -2f, 0.7f)))) }
+        themed("light", "equalizer") { androidx.compose.foundation.layout.Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) { app.wavy.android.ui.EqSection(Store.lib.value.settings) } }
+    }
 
     private fun animeData() {
         val eps = (1..4).map { Track("and_v_$it", "local", path = "content://x/$it", title = "[SubsPlease] Sousou no Frieren - 0$it (1080p)", duration = 1440.0, video = true) }

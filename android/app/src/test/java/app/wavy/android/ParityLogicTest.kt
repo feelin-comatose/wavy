@@ -3,6 +3,7 @@ package app.wavy.android
 import app.wavy.android.data.AnimeParse
 import app.wavy.android.data.Library
 import app.wavy.android.data.Lyrics
+import app.wavy.android.data.Peq
 import app.wavy.android.data.Store
 import app.wavy.android.data.Together
 import app.wavy.android.data.Track
@@ -19,6 +20,8 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.JsonNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,6 +52,25 @@ class ParityLogicTest {
             if (got != want) "${c.s("name")}\n  ждали $want\n  вышло $got" else null
         }
         assertTrue(bad.joinToString("\n"), bad.isEmpty())
+    }
+
+    @Test fun autoEqParametric() {
+        for (c in cases("autoeq")) {
+            val text = c.s("text")
+            val got = Peq.parseParametric(text)
+            if (c["filters"] is JsonNull) { assertEquals(text, null, got); continue }
+            val (preamp, filters) = got ?: error("ничего: $text")
+            assertEquals(text, c["preamp"]!!.jsonPrimitive.double, preamp.toDouble(), 1e-4)
+            val want = c["filters"]!!.jsonArray
+            assertEquals(text, want.size, filters.size)
+            for ((f, w) in filters.zip(want)) {
+                val a = w.jsonArray
+                assertEquals(text, a[0].jsonPrimitive.boolean to a[1].jsonPrimitive.content, f.on to f.kind)
+                assertEquals(text, a[2].jsonPrimitive.double, f.freq.toDouble(), 1e-3)
+                assertEquals(text, a[3].jsonPrimitive.double, f.gain.toDouble(), 1e-4)
+                assertEquals(text, a[4].jsonPrimitive.double, f.q.toDouble(), 1e-4)
+            }
+        }
     }
 
     @Test fun spotifyCleanTitle() {

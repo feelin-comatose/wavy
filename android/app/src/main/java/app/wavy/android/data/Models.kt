@@ -70,6 +70,11 @@ data class Settings(
     val backgroundDim: Float = 0.75f,
     /** blur the background picture (Android 12+) so text over it stays easy to read */
     val backgroundBlur: Boolean = false,
+    /** 10-band equalizer (Peq.BANDS): on, band gains in dB (−12…+12); the same fields as on the PC */
+    val eqOn: Boolean = false,
+    val eq: List<Float> = List(10) { 0f },
+    /** Sound: preamp, parametric equalizer, AutoEq headphone correction (data/Peq.kt) */
+    val hifi: Hifi = Hifi(),
 )
 
 /** Listen together: the name others see ("" — the phone's model), own relay ("" — the public default), guests may add songs. */

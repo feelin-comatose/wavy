@@ -129,3 +129,20 @@ fn together() {
         }
     }
 }
+
+#[test]
+fn autoeq_parametric() {
+    use wavy_core::autoeq::{parse_parametric, Kind};
+    for c in cases("autoeq") {
+        let got = parse_parametric(s(&c["text"]));
+        let Some(want) = c["filters"].as_array() else { assert!(got.is_none(), "{}", s(&c["text"])); continue };
+        let (preamp, filters) = got.unwrap_or_else(|| panic!("ничего: {}", s(&c["text"])));
+        assert!((preamp as f64 - c["preamp"].as_f64().unwrap()).abs() < 1e-4, "{}", s(&c["text"]));
+        assert_eq!(filters.len(), want.len(), "{}", s(&c["text"]));
+        for (f, w) in filters.iter().zip(want) {
+            let kind = match f.kind { Kind::Pk => "pk", Kind::Ls => "ls", Kind::Hs => "hs" };
+            assert_eq!((f.on, kind), (w[0].as_bool().unwrap(), s(&w[1])), "{}", s(&c["text"]));
+            for (a, b) in [(f.freq, &w[2]), (f.gain, &w[3]), (f.q, &w[4])] { assert!((a as f64 - b.as_f64().unwrap()).abs() < 1e-4, "{a} vs {b}: {}", s(&c["text"])); }
+        }
+    }
+}

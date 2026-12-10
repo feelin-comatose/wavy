@@ -1,0 +1,14 @@
+{
+  "about": "EqualizerAPO / AutoEq ParametricEQ text → preamp and filters [on, kind, freq, gain, q]: core/src/autoeq.rs parse_parametric and data/Peq.kt parseParametric. null — no filter in the text.",
+  "cases": [
+    {"text": "Preamp: -6.2 dB\nFilter 1: ON LSC Fc 105 Hz Gain 5.5 dB Q 0.70\nFilter 2: ON PK Fc 2532 Hz Gain -3.1 dB Q 2.06\nFilter 3: OFF PK Fc 31 Hz Gain 5 dB Q 1.41\nFilter 4: ON HSC Fc 10000 Hz Gain -2.0 dB Q 0.70\n",
+     "preamp": -6.2, "filters": [[true, "ls", 105, 5.5, 0.7], [true, "pk", 2532, -3.1, 2.06], [false, "pk", 31, 5, 1.41], [true, "hs", 10000, -2, 0.7]]},
+    {"text": "Filter: ON PEQ Fc 1000 Hz Gain 3 dB\nFilter 2: ON LS Fc 80 Hz Gain 4 dB\n",
+     "preamp": 0, "filters": [[true, "pk", 1000, 3, 1], [true, "ls", 80, 4, 0.71]]},
+    {"text": "Preamp: -40 dB\nfilter 1: on pk fc 5 Hz gain 30 dB q 50\nFilter 2: ON LPQ Fc 100 Hz\nFilter 3: ON PK Fc 0 Hz Gain 1 dB Q 1\n",
+     "preamp": -30, "filters": [[true, "pk", 10, 24, 20]]},
+    {"text": "Preamp: +2 dB\nFilter 1: ON PK Fc 440 Hz Gain -1.5 dB Q -1\n",
+     "preamp": 0, "filters": [[true, "pk", 440, -1.5, 1]]},
+    {"text": "# nothing here\nPreamp: -3 dB\n", "preamp": null, "filters": null}
+  ]
+}

@@ -137,6 +137,7 @@ fun SettingsScreen(
             }
         }
 
+        EqSection(s)
         LookSection(s.look)
         BehaviorSection(s.behavior)
         ShuffleSection(s.shuffleOpts)
