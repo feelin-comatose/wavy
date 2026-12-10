@@ -11,6 +11,7 @@ pub mod organize;
 pub mod stems;
 pub mod anilist;
 pub mod artist;
+pub mod analysis;
 pub mod books;
 pub mod dlna;
 pub mod autoeq;

@@ -213,6 +213,25 @@ impl App {
                 }
             }
         });
+        // tempo and key of every song (Auto-DJ in the queue, BPM and key rules in smart playlists)
+        ui.horizontal(|ui| {
+            match self.dj.busy {
+                Some((done, total)) => {
+                    ui.spinner();
+                    ui.label(RichText::new(if total == 0 { l!("Ищу песни…", "Looking for songs…").to_string() } else { lf!("Темп и тональность: {done} / {total}", "Tempo and key: {done} / {total}") }).color(th().muted));
+                    if ui.button(l!("Стоп", "Stop")).clicked() { acts.push(Act::Dj(crate::dj::DjAct::Stop)); }
+                }
+                None => {
+                    let n = self.store.lock().unwrap().lib.analysis.values().filter(|a| a.bpm > 0.0).count();
+                    if ui.button(l!("Определить темп и тональность", "Detect tempo and key")).on_hover_text(l!(
+                        "Определить темп (BPM) и тональность песен, у которых есть файл на диске (свои файлы и скачанные). Нужно для Auto-DJ в очереди и правил «Темп» и «Тональность» в умных плейлистах. Играющие песни определяются и так, по ходу.",
+                        "Detect the tempo (BPM) and key of songs that have a file on disk (your own files and downloaded songs). Used by Auto-DJ in the queue and by the Tempo and Key rules of smart playlists. Songs you play get detected along the way anyway.")).clicked() {
+                        acts.push(Act::Dj(crate::dj::DjAct::Scan));
+                    }
+                    if n > 0 { ui.label(RichText::new(lf!("известно: {n}", "known: {n}")).color(th().muted)); }
+                }
+            }
+        });
     }
 
     /// Parametric equalizer: peaking and shelf filters with any frequency, gain and Q (a headphone correction from

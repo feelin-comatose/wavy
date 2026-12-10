@@ -34,7 +34,7 @@ pub struct Rule {
 pub const FIELDS: &[(&str, &str, &str)] = &[
     ("title", "Название", "text"), ("artist", "Исполнитель", "text"), ("album", "Альбом", "text"), ("genre", "Жанр", "text"),
     ("year", "Год", "num"), ("plays", "Прослушиваний", "num"), ("added", "Добавлено, дней назад", "num"),
-    ("played", "Не играло, дней", "num"), ("duration", "Длина, минут", "num"), ("liked", "В любимом", "bool"), ("source", "Откуда", "text"),
+    ("played", "Не играло, дней", "num"), ("duration", "Длина, минут", "num"), ("bpm", "Темп, BPM", "num"), ("key", "Тональность (Camelot)", "text"), ("liked", "В любимом", "bool"), ("source", "Откуда", "text"),
 ];
 
 /// (op, Russian label) for a field kind.
@@ -87,6 +87,9 @@ fn matches(r: &Rule, t: &Track, lib: &Library, last: &HashMap<&str, u64>, now: u
         // never played counts as "a very long time"
         "played" => num(last.get(t.id.as_str()).map(|at| now.saturating_sub(*at) as f64 / DAY).unwrap_or(1e9)),
         "duration" => t.duration > 0.0 && num(t.duration / 60.0),
+        // tempo and key are known once Wavy analysed the song (Auto-DJ)
+        "bpm" => lib.analysis.get(&t.id).is_some_and(|a| a.bpm > 0.0 && num(a.bpm as f64)),
+        "key" => lib.analysis.get(&t.id).is_some_and(|a| !a.key.is_empty() && text(&a.key)),
         "liked" => lib.liked.contains(&t.id) == (r.op != "no"),
         _ => true,
     }

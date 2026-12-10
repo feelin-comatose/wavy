@@ -25,6 +25,7 @@ mod artist;
 mod folders;
 mod podcasts;
 mod books;
+mod dj;
 mod welcome;
 mod cast;
 mod tagfix;
@@ -80,7 +81,7 @@ enum UpdState { Checking, Downloading(u32), Ready(u32), UpToDate, Error(String) 
 
 enum Bg {
     /// podcasts (podcasts.rs) and MusicBrainz tags/covers (tagfix.rs)
-    Pod(podcasts::PodMsg), Tag(tagfix::TagMsg), Book(books::BookMsg), Cast(cast::CastMsg),
+    Pod(podcasts::PodMsg), Tag(tagfix::TagMsg), Book(books::BookMsg), Cast(cast::CastMsg), Dj(dj::DjMsg),
     /// background picture decoded (None — no picture or it failed to load)
     Background(Option<ColorImage>),
     /// headphone list / correction downloaded (hifi.rs)
@@ -203,7 +204,7 @@ enum PickTarget {
 
 enum Act {
     /// podcasts (podcasts.rs); tags, covers and editing many tracks (tagfix.rs)
-    Pod(podcasts::PodAct), Tag(tagfix::TagAct), Book(books::BookAct), Cast(cast::CastAct),
+    Pod(podcasts::PodAct), Tag(tagfix::TagAct), Book(books::BookAct), Cast(cast::CastAct), Dj(dj::DjAct),
     /// a user's smart playlist saved; deleted (smart.rs)
     SmartSave(wavy_core::rules::SmartList), SmartDelete(String),
     /// rename these songs' files from their tags with a pattern (watch.rs)
@@ -274,6 +275,8 @@ struct App {
     store: Arc<Mutex<Store>>,
     pods: podcasts::Pods,
     books: books::Books,
+    /// Auto-DJ: tempo and key analysis, queue mixing (dj.rs)
+    dj: dj::Dj,
     cast: cast::Cast,
     tagfix: tagfix::TagState,
     yt: Arc<YouTube>,
@@ -527,7 +530,7 @@ impl App {
         audio.ffmpeg = ff.path();
         if let Some(e) = &audio.error { wavy_core::log(e); toast = Some((e.clone(), true, Instant::now())); }
         let mut app = Self {
-            pods: Default::default(), books: Default::default(), cast: Default::default(), tagfix: Default::default(),
+            pods: Default::default(), books: Default::default(), dj: Default::default(), cast: Default::default(), tagfix: Default::default(),
             overlay_open: false,
             overlay_init: s.overlay_window.bounds.unwrap_or([24.0, 24.0, 440.0, 124.0]),
             store: Arc::new(Mutex::new(store)),
@@ -1622,6 +1625,7 @@ impl App {
             }
             Act::ForYou => self.foryou_refresh(ctx),
             Act::Hifi(c) => self.hifi_act(c, ctx),
+            Act::Dj(a) => self.dj_act(a, ctx),
             Act::RecMood(i) => self.foryou_mood(i, ctx),
             Act::RecPlay(tracks, i, wave) => {
                 let cards: Vec<wavy_core::recs::Card> = tracks.into_iter().map(wavy_core::recs::Card::track).collect();
@@ -1869,6 +1873,7 @@ impl App {
             match m {
                 Bg::Pod(m) => self.pod_msg(m),
                 Bg::Book(m) => self.book_msg(m),
+                Bg::Dj(m) => self.dj_msg(m),
                 Bg::Cast(m) => self.cast_msg(m, ctx),
                 Bg::Tag(m) => self.tag_msg(m),
                 Bg::Status(s) => self.toast(s, false),
@@ -2147,6 +2152,7 @@ impl App {
             }
         }
         self.book_tick();
+        self.dj_tick(ctx);
         self.cast_tick(ctx);
         self.podcast_tick(ctx); // before the "track ended" handling below: it marks a finished episode played
         if std::mem::take(&mut self.pending_next) { self.next(true, ctx); }
@@ -4174,7 +4180,9 @@ impl App {
         });
         ui.separator();
         ui.label(RichText::new(l!("тяни трек — переставить", "drag a track to reorder")).size(11.0).color(th().muted));
+        self.dj_ui(ui, acts);
         let q = self.queue.clone();
+        let tempo: HashMap<String, String> = { let s = self.store.lock().unwrap(); q.iter().filter_map(|id| s.lib.analysis.get(id).map(|a| (id.clone(), dj::label(a)))).filter(|x| !x.1.is_empty()).collect() };
         let pointer = ui.input(|i| i.pointer.hover_pos());
         let mut target: Option<(usize, f32, f32, f32)> = None;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, 44.0, q.len(), |ui, range| {
@@ -4186,7 +4194,9 @@ impl App {
                     ui.vertical(|ui| {
                         let c = if i == self.qi { th().accent } else if i < self.qi { th().muted.gamma_multiply(0.6) } else { th().text };
                         ui.add(egui::Label::new(RichText::new(&t.title).color(c)).truncate());
-                        ui.add(egui::Label::new(RichText::new(wavy_core::i18n::tr(&t.artist)).color(th().muted).size(12.0)).truncate());
+                        // tempo and key, when known (Auto-DJ)
+                        let sub = match tempo.get(&t.id) { Some(x) => format!("{} · {x}", wavy_core::i18n::tr(&t.artist)), None => wavy_core::i18n::tr(&t.artist).to_string() };
+                        ui.add(egui::Label::new(RichText::new(sub).color(th().muted).size(12.0)).truncate());
                     });
                 }).response.interact(Sense::click_and_drag());
                 if r.clicked() { acts.push(Act::JumpQueue(i)); }

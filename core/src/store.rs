@@ -281,6 +281,8 @@ pub struct Library {
     pub podcasts: Vec<crate::podcast::Podcast>,
     /// Loudness measured by Wavy for songs without ReplayGain tags (by track id): Sound → Normalize volume.
     pub gains: HashMap<String, crate::loudness::Gain>,
+    /// Tempo and key Wavy detected (by track id): Auto-DJ and the BPM/key rules of smart playlists.
+    pub analysis: HashMap<String, crate::analysis::Analysis>,
     /// Smart playlists the user built from rules (rules.rs).
     pub smart_lists: Vec<crate::rules::SmartList>,
     /// Version of the tags read from local files: below `TAGS_VERSION` the files are read again once (genre and year came in 1).

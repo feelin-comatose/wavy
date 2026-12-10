@@ -100,7 +100,7 @@ jobs:
   # memory is measured (scripts/mem-check.py). Over 100 MB while playing music blocks the release.
   # No GPU here, so the in-process software renderer adds ~8 MB compared with a real PC.
   memory:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -124,7 +124,7 @@ jobs:
   # Small ffmpeg.exe for HEVC/10-bit/VP9/AV1 video and Opus/AC3/DTS audio (the player downloads it when needed).
   # Rebuilt only when the script changes — otherwise taken from the cache.
   ffmpeg:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -146,7 +146,7 @@ jobs:
           path: dist-ffmpeg/ffmpeg.exe
 
   android:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       # password for android/release.p12 (Settings → Secrets → Actions). Without it the APK isn't published:
       # otherwise the next version wouldn't install over the old one (different signature).
@@ -210,7 +210,7 @@ jobs:
     # the exe ships even if the Android or macOS build broke — so PC updates aren't blocked;
     # it doesn't ship if the memory check failed
     if: always() && needs.windows.result == 'success' && needs.memory.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
         with:

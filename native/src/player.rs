@@ -622,6 +622,31 @@ pub fn measure(path: &Path, span: Option<(f64, f64)>, ffmpeg: Option<&Path>, sto
     }
 }
 
+/// The start of a song (or a CUE slice of it), at most `secs` seconds, mixed to mono at `rate` (tempo and key detection).
+pub fn decode_mono(path: &Path, span: Option<(f64, f64)>, ffmpeg: Option<&Path>, rate: u32, secs: f64) -> Result<Vec<f32>, String> {
+    fn run<S: rodio::Source>(src: S, rate: u32, secs: f64) -> Vec<f32> {
+        let two = std::num::NonZero::new(2u16).unwrap();
+        let src = rodio::source::UniformSourceIterator::new(src, two, std::num::NonZero::new(rate).unwrap());
+        let max = (secs * rate as f64) as usize * 2;
+        let mut v = Vec::with_capacity(max / 2);
+        let mut it = src.take(max);
+        while let (Some(l), Some(r)) = (it.next(), it.next()) { v.push((l + r) * 0.5); }
+        v
+    }
+    let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let mut b = rodio::Decoder::builder().with_data(std::io::BufReader::new(f)).with_byte_len(len).with_seekable(span.is_some());
+    if let Some(ext) = path.extension().and_then(|e| e.to_str()) { b = b.with_hint(ext); }
+    match b.build() {
+        Ok(d) => Ok(match span { Some((at, l)) => run(Span::new(d, at, l), rate, secs), None => run(d, rate, secs) }),
+        Err(e) => {
+            let ff = ffmpeg.ok_or_else(|| e.to_string())?.to_path_buf();
+            let src = FfAudio::open(ff, path, 0, 0.0)?;
+            Ok(match span { Some((at, l)) => run(Span::new(src, at, l), rate, secs), None => run(src, rate, secs) })
+        }
+    }
+}
+
 /// A whole song (or a CUE slice of it) as two channels at `rate` (for karaoke separation).
 pub fn decode_stereo(path: &Path, span: Option<(f64, f64)>, ffmpeg: Option<&Path>, rate: u32) -> Result<(Vec<f32>, Vec<f32>), String> {
     fn run<S: rodio::Source>(src: S, rate: u32) -> (Vec<f32>, Vec<f32>) {

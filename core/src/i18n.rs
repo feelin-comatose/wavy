@@ -43,6 +43,8 @@ pub fn tr(ru: &str) -> &str {
         "Добавлено, дней назад" => "Added, days ago",
         "Не играло, дней" => "Not played for, days",
         "Длина, минут" => "Length, minutes",
+        "Темп, BPM" => "Tempo, BPM",
+        "Тональность (Camelot)" => "Key (Camelot)",
         "В любимом" => "Liked",
         "Откуда" => "Source",
         "больше" => "more than",

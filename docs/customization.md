@@ -108,6 +108,14 @@ is**, the **music without the voice** and the **voice alone**, at the same place
 for your own files and for songs already downloaded. The versions take about 15 MB per song;
 **Delete the karaoke version** in the same menu removes them. Backing vocals may stay in the music.
 
+**Auto-DJ** (PC). **Auto-DJ** at the top of the queue reorders the songs after the current one so each
+flows into the next: the same or a neighbouring key and a close tempo, the way DJs mix (keys are shown
+in Camelot notation: 8A is A minor, and its neighbours are 7A, 9A and 8B). Wavy works out each song's
+tempo (BPM) and key from the sound; songs you play get done along the way, and **Detect tempo and key**
+in the Sound panel does the whole library at once. Only songs with a file on disk can be analysed (your
+own files and downloaded songs); the rest go to the end of the queue. Tempo and key also show in the
+queue and work as rules in smart playlists ("Tempo, BPM greater than 140" for a workout).
+
 ## Keys and hotkeys
 
 **PC.**
