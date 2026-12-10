@@ -25,6 +25,7 @@ mod artist;
 mod folders;
 mod podcasts;
 mod books;
+mod welcome;
 mod tagfix;
 mod hifi;
 mod wasapi;
@@ -2502,6 +2503,13 @@ impl App {
             ui.label(RichText::new("wavy").size(23.0).family(bold()).color(th().text));
         });
         ui.add_space(14.0);
+        // the footer (Settings, Help…) keeps its place; everything above it scrolls when the window is short
+        let foot = 166.0;
+        egui::ScrollArea::vertical().id_salt("sidebar").max_height((ui.available_height() - foot).max(60.0)).auto_shrink([false, true]).show(ui, |ui| self.sidebar_top(ui, acts));
+        self.sidebar_foot(ui, acts);
+    }
+
+    fn sidebar_top(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
         let look = self.settings().look;
         if nav(ui, l!("\u{E340}  Библиотека", "\u{E340}  Library"), self.view == View::Library, None).clicked() { acts.push(Act::View(View::Library)); }
         if !look.hidden("albums") && nav(ui, l!("\u{ECAC}  Альбомы", "\u{ECAC}  Albums"), matches!(self.view, View::Albums | View::Album(_)), None).clicked() { acts.push(Act::View(View::Albums)); }
@@ -2537,8 +2545,7 @@ impl App {
             });
         });
         let pls = self.store.lock().unwrap().lib.playlists.clone();
-        let foot = 166.0;
-        egui::ScrollArea::vertical().max_height(ui.available_height() - foot).auto_shrink([false, true]).show(ui, |ui| {
+        {
             if pls.is_empty() { ui.label(RichText::new(l!("Пока пусто", "Nothing here yet")).color(th().muted)); }
             let mut folders: Vec<String> = pls.iter().filter_map(|p| p.folder.clone()).collect();
             folders.sort_by_key(|f| f.to_lowercase());
@@ -2560,7 +2567,10 @@ impl App {
                 });
             }
             for p in pls.iter().filter(|p| p.folder.is_none()) { item(ui, p, acts, &self.view); }
-        });
+        }
+    }
+
+    fn sidebar_foot(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
             if nav(ui, l!("\u{E3E8}  Справка", "\u{E3E8}  Help"), matches!(self.view, View::Docs(_)), None).on_hover_text(l!("Описание всех настроек (F1)", "Every setting explained (F1)")).clicked() { acts.push(Act::Docs("customization.md".into())); }
             if nav(ui, &self.listen_label(), self.listen.session.is_some(), None).on_hover_text(l!("Слушать музыку вместе с друзьями — синхронно, где бы они ни были", "Listen with friends in sync, wherever they are")).clicked() { acts.push(Act::Listen(listen::Do::Open)); }
@@ -2701,6 +2711,7 @@ impl App {
             _ => {}
         }
         let ids = self.list_ids();
+        if ids.is_empty() && self.view == View::Library && self.filter.is_empty() && self.library_is_new() { return self.welcome(ui, acts); }
         self.header(ui, &ids, acts);
         if self.view == View::Search {
             ui.horizontal(|ui| {
