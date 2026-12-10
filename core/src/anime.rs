@@ -268,7 +268,7 @@ pub fn episode_track(path: &Path, p: &Parsed, anime_title: &str) -> Track {
         video: true,
         anime: None,
         episode: p.episode,
-        offset: 0.0, genre: String::new(), year: 0,
+        offset: 0.0, genre: String::new(), year: 0, book: false,
     }
 }
 

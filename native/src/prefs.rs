@@ -51,8 +51,8 @@ impl App {
         // sidebar sections: unchecking hides one
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(l!("В боковой панели:", "In the sidebar:")).color(th().text));
-            let all: [(&str, &str); 10] = [("albums", l!("Альбомы", "Albums")), ("artists", l!("Исполнители", "Artists")), ("folders", l!("Папки", "Folders")), ("liked", l!("Любимое", "Liked")), ("recap", l!("Итоги", "Recap")), ("search", l!("Поиск", "Search")),
-                ("foryou", l!("Для тебя", "For you")), ("anime", l!("Аниме", "Anime")), ("podcasts", l!("Подкасты", "Podcasts")), ("smart", l!("Умные плейлисты", "Smart playlists"))];
+            let all: [(&str, &str); 11] = [("albums", l!("Альбомы", "Albums")), ("artists", l!("Исполнители", "Artists")), ("folders", l!("Папки", "Folders")), ("liked", l!("Любимое", "Liked")), ("recap", l!("Итоги", "Recap")), ("search", l!("Поиск", "Search")),
+                ("foryou", l!("Для тебя", "For you")), ("anime", l!("Аниме", "Anime")), ("podcasts", l!("Подкасты", "Podcasts")), ("books", l!("Аудиокниги", "Audiobooks")), ("smart", l!("Умные плейлисты", "Smart playlists"))];
             for (k, name) in all {
                 let mut on = !o.hidden(k);
                 if ui.checkbox(&mut on, name).changed() {
@@ -64,7 +64,7 @@ impl App {
             }
         });
         choice(ui, acts, l!("При запуске открывать:", "Open at startup:"), "look", "startView", &o.start_view, &[("library", l!("Библиотека", "Library")), ("liked", l!("Любимое", "Liked")),
-            ("albums", l!("Альбомы", "Albums")), ("artists", l!("Исполнители", "Artists")), ("folders", l!("Папки", "Folders")), ("foryou", l!("Для тебя", "For you")), ("anime", l!("Аниме", "Anime")), ("podcasts", l!("Подкасты", "Podcasts")), ("search", l!("Поиск", "Search")), ("recap", l!("Итоги", "Recap"))]);
+            ("albums", l!("Альбомы", "Albums")), ("artists", l!("Исполнители", "Artists")), ("folders", l!("Папки", "Folders")), ("foryou", l!("Для тебя", "For you")), ("anime", l!("Аниме", "Anime")), ("podcasts", l!("Подкасты", "Podcasts")), ("books", l!("Аудиокниги", "Audiobooks")), ("search", l!("Поиск", "Search")), ("recap", l!("Итоги", "Recap"))]);
         slider(ui, acts, l!("Ширина боковой панели", "Sidebar width"), "look", "sidebarWidth", o.sidebar_width, 190.0..=320.0, 2.0, |v| format!("{v:.0} px"));
         check(ui, acts, l!("В плеере — сколько осталось («-2:31») вместо длины (или клик по времени)", "Player shows the time left (“-2:31”) instead of the length (or click the time)"), "look", "remainingTime", o.remaining_time);
         slider(ui, acts, l!("Размер текста песен", "Lyrics text size"), "look", "lyricsSize", o.lyrics_size, 12.0..=28.0, 1.0, |v| format!("{v:.0}"));

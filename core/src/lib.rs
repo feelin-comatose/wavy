@@ -11,6 +11,7 @@ pub mod organize;
 pub mod stems;
 pub mod anilist;
 pub mod artist;
+pub mod books;
 pub mod autoeq;
 pub mod anime;
 pub mod animethemes;
@@ -47,7 +48,7 @@ pub mod ytaccount;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Track {
     pub id: String,
@@ -87,6 +88,9 @@ pub struct Track {
     pub genre: String,
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub year: u32,
+    /// An audiobook (books.rs): kept out of the music.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub book: bool,
 }
 
 fn is_zero_u32(v: &u32) -> bool { *v == 0 }
@@ -94,6 +98,8 @@ fn is_zero_u32(v: &u32) -> bool { *v == 0 }
 fn is_zero(v: &f64) -> bool { *v == 0.0 }
 
 impl Track {
+    /// Music: not an anime episode, not an audiobook (what the library list, shuffle, smart playlists, Recap and scrobbling take).
+    pub fn is_music(&self) -> bool { self.anime.is_none() && !self.book }
     pub fn is_local(&self) -> bool {
         self.kind == "local"
     }

@@ -283,6 +283,10 @@ pub struct Library {
     pub smart_lists: Vec<crate::rules::SmartList>,
     /// Version of the tags read from local files: below `TAGS_VERSION` the files are read again once (genre and year came in 1).
     pub tags_version: u32,
+    /// Where each audiobook track stopped (books.rs), by track id.
+    pub bookmarks: HashMap<String, crate::books::Bookmark>,
+    /// Tracks already in the library were checked for being audiobooks (once, when books came in).
+    pub books_checked: bool,
 }
 
 /// See `Library::tags_version`.
@@ -317,7 +321,11 @@ pub struct Store {
 impl Store {
     pub fn open(dir: &std::path::Path) -> Self {
         let file = dir.join("library.json");
-        let lib = std::fs::read_to_string(&file).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let mut lib: Library = std::fs::read_to_string(&file).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        if !lib.books_checked {
+            for t in lib.tracks.values_mut().filter(|t| t.is_local() && t.anime.is_none()) { t.book = crate::books::looks_like_book(t.path.as_deref(), &t.genre); }
+            lib.books_checked = true;
+        }
         Self { file, lib }
     }
 
@@ -536,7 +544,7 @@ impl Store {
     pub fn smart(&self, rule: &str) -> Vec<String> {
         const DAY: u64 = 86_400_000;
         let now = now_ms();
-        let music = |id: &String| self.lib.tracks.get(id).is_some_and(|t| t.anime.is_none());
+        let music = |id: &String| self.lib.tracks.get(id).is_some_and(|t| t.is_music());
         let mut last: HashMap<&str, u64> = HashMap::new();
         for (id, at) in &self.lib.history { let e = last.entry(id.as_str()).or_default(); *e = (*e).max(*at); }
         let top = |since: u64| -> Vec<String> {
@@ -547,7 +555,7 @@ impl Store {
             v.into_iter().map(|(id, _)| id.to_string()).filter(music).take(50).collect()
         };
         let unplayed = |since: u64| -> Vec<String> {
-            let mut v: Vec<&Track> = self.lib.tracks.values().filter(|t| t.anime.is_none() && t.added_at >= since && self.lib.plays.get(&t.id).copied().unwrap_or(0) == 0).collect();
+            let mut v: Vec<&Track> = self.lib.tracks.values().filter(|t| t.is_music() && t.added_at >= since && self.lib.plays.get(&t.id).copied().unwrap_or(0) == 0).collect();
             v.sort_by(|a, b| b.added_at.cmp(&a.added_at).then(a.id.cmp(&b.id)));
             v.into_iter().map(|t| t.id.clone()).collect()
         };
@@ -604,6 +612,28 @@ impl Store {
         self.save();
     }
 
+    /// Tracks become audiobooks (true) or music again (false).
+    pub fn set_books(&mut self, ids: &[String], on: bool) {
+        for id in ids { if let Some(t) = self.lib.tracks.get_mut(id) { t.book = on; } }
+        self.save();
+    }
+
+    /// Where a book's track stopped; near its end it counts as finished.
+    pub fn set_book_pos(&mut self, id: &str, pos: f64, dur: f64) {
+        let done = crate::podcast::near_end(pos, dur) && dur - pos < 2.0;
+        let m = self.lib.bookmarks.entry(id.to_string()).or_default();
+        *m = crate::books::Bookmark { pos: if done { 0.0 } else { pos }, at: now_ms(), done };
+        self.save();
+    }
+
+    /// A book's tracks: start over (`done` false) or all finished.
+    pub fn reset_book(&mut self, ids: &[String], done: bool) {
+        for id in ids {
+            if done { self.lib.bookmarks.insert(id.clone(), crate::books::Bookmark { pos: 0.0, at: now_ms(), done: true }); } else { self.lib.bookmarks.remove(id); }
+        }
+        self.save();
+    }
+
     /// A smart playlist's name in the interface language: a built-in one, the user's own, a genre or a decade.
     pub fn smart_name(&self, rule: &str) -> String {
         if let Some(x) = SMART.iter().find(|x| x.0 == rule) { return crate::i18n::tr(x.1).to_string(); }
@@ -627,7 +657,7 @@ impl Store {
         let mut st = Stats::default();
         let mut tracks: HashMap<&str, u32> = HashMap::new();
         let mut artists: HashMap<String, u32> = HashMap::new();
-        let music = |id: &String| self.lib.tracks.get(id).is_none_or(|t| t.anime.is_none());
+        let music = |id: &String| self.lib.tracks.get(id).is_none_or(|t| t.is_music());
         for (id, at) in self.lib.history.iter().filter(|(id, at)| *at >= since && music(id)) {
             st.plays += 1;
             *tracks.entry(id).or_default() += 1;
@@ -731,7 +761,7 @@ impl Store {
     /// Tracks inside an album go in file order (local files usually start with the track number), then by when they were added.
     pub fn albums(&self) -> Vec<Album> {
         let mut groups: HashMap<String, Vec<&Track>> = HashMap::new();
-        for t in self.lib.tracks.values().filter(|t| t.anime.is_none() && t.kind != "radio") {
+        for t in self.lib.tracks.values().filter(|t| t.is_music() && t.kind != "radio") {
             let name = t.album.trim();
             if name.is_empty() { continue; }
             groups.entry(name.to_lowercase()).or_default().push(t);
@@ -756,7 +786,7 @@ impl Store {
     }
 
     pub fn library_ids(&self) -> Vec<String> {
-        let mut v: Vec<&Track> = self.lib.tracks.values().filter(|t| t.anime.is_none()).collect();
+        let mut v: Vec<&Track> = self.lib.tracks.values().filter(|t| t.is_music()).collect();
         v.sort_by(|a, b| b.added_at.cmp(&a.added_at).then(a.title.cmp(&b.title)));
         v.into_iter().map(|t| t.id.clone()).collect()
     }

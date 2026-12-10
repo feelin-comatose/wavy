@@ -111,7 +111,7 @@ pub fn read_track(file: &Path, covers: &Path) -> Track {
         video: VIDEO_EXT.contains(&ext(file).as_str()),
         anime: None,
         episode: None,
-        offset: 0.0, genre: String::new(), year: 0,
+        offset: 0.0, genre: String::new(), year: 0, book: false,
     };
     if crate::media::is_mkv(file) { t.duration = crate::media::duration_of(file).unwrap_or(0.0); }
     if ext(file) == "dsf" { t.duration = dsf_duration(file).unwrap_or(0.0); }
@@ -132,6 +132,7 @@ pub fn read_track(file: &Path, covers: &Path) -> Track {
             }
         }
     }
+    t.book = !t.video && crate::books::looks_like_book(t.path.as_deref(), &t.genre);
     // formats the tag reader doesn't know (WMA, TTA, DSDIFF…): ffmpeg, if it's already there
     if t.duration <= 0.0 && crate::ffmpeg::decoder_for(file).is_some() {
         if let Some(ff) = crate::ffmpeg::Ffmpeg::new(crate::data_dir().join("bin")).path() { t.duration = crate::ffmpeg::probe_duration(&ff, file).unwrap_or(0.0); }

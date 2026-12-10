@@ -8,7 +8,7 @@ fn main() {
         Err(e) => println!("{name}: ошибка {e}"),
     };
     let seed = wavy_core::Track { id: "s".into(), kind: "local".into(), path: None, video_id: None, url: None, title: "Get Lucky".into(), artist: "Daft Punk".into(),
-        album: String::new(), duration: 0.0, cover: None, added_at: 0, video: false, anime: None, episode: None, offset: 0.0, genre: String::new(), year: 0 };
+        album: String::new(), duration: 0.0, cover: None, added_at: 0, video: false, anime: None, episode: None, offset: 0.0, genre: String::new(), year: 0, book: false };
     let vid = yt.seed_video(&seed);
     println!("seed video: {vid:?}");
     if let Some(v) = vid { show("similar", yt.similar(&seed, &v, &HashSet::new(), 15).map(|v| v.into_iter().map(|t| (t.artist, t.title)).collect())); }

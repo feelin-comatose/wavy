@@ -99,7 +99,7 @@ pub fn eval(list: &SmartList, lib: &Library) -> Vec<String> {
     for (id, at) in &lib.history { let e = last.entry(id.as_str()).or_default(); *e = (*e).max(*at); }
     // an empty value means the rule isn't filled in yet: it doesn't filter
     let rules: Vec<&Rule> = list.rules.iter().filter(|r| !r.value.trim().is_empty() || kind_of(&r.field) == "bool").collect();
-    let mut v: Vec<&Track> = lib.tracks.values().filter(|t| t.anime.is_none() && t.kind != "radio" && t.kind != "podcast").filter(|t| {
+    let mut v: Vec<&Track> = lib.tracks.values().filter(|t| t.is_music() && t.kind != "radio" && t.kind != "podcast").filter(|t| {
         if rules.is_empty() { return true; }
         if list.any { rules.iter().any(|r| matches(r, t, lib, &last, now)) } else { rules.iter().all(|r| matches(r, t, lib, &last, now)) }
     }).collect();
@@ -125,7 +125,7 @@ pub fn eval(list: &SmartList, lib: &Library) -> Vec<String> {
 /// Genres in the library with their song counts, most songs first.
 pub fn genres(lib: &Library) -> Vec<(String, usize)> {
     let mut m: HashMap<String, (String, usize)> = HashMap::new();
-    for t in lib.tracks.values().filter(|t| t.anime.is_none() && !t.genre.trim().is_empty()) {
+    for t in lib.tracks.values().filter(|t| t.is_music() && !t.genre.trim().is_empty()) {
         let e = m.entry(t.genre.trim().to_lowercase()).or_insert_with(|| (t.genre.trim().to_string(), 0));
         e.1 += 1;
     }
@@ -137,7 +137,7 @@ pub fn genres(lib: &Library) -> Vec<(String, usize)> {
 /// Decades (1970, 1980…) with song counts, newest first.
 pub fn decades(lib: &Library) -> Vec<(u32, usize)> {
     let mut m: HashMap<u32, usize> = HashMap::new();
-    for t in lib.tracks.values().filter(|t| t.anime.is_none() && t.year >= 1900) { *m.entry(t.year / 10 * 10).or_default() += 1; }
+    for t in lib.tracks.values().filter(|t| t.is_music() && t.year >= 1900) { *m.entry(t.year / 10 * 10).or_default() += 1; }
     let mut v: Vec<(u32, usize)> = m.into_iter().collect();
     v.sort_by(|a, b| b.0.cmp(&a.0));
     v
@@ -146,7 +146,7 @@ pub fn decades(lib: &Library) -> Vec<(u32, usize)> {
 /// Songs of a genre or a decade (by artist, album, file order).
 pub fn by_tag(lib: &Library, rule: &str) -> Vec<String> {
     let lw = |s: &str| s.trim().to_lowercase();
-    let mut v: Vec<&Track> = lib.tracks.values().filter(|t| t.anime.is_none()).filter(|t| match rule.split_once(':') {
+    let mut v: Vec<&Track> = lib.tracks.values().filter(|t| t.is_music()).filter(|t| match rule.split_once(':') {
         Some(("genre", g)) => lw(&t.genre) == lw(g),
         Some(("decade", d)) => d.parse::<u32>().is_ok_and(|d| t.year >= d && t.year < d + 10),
         _ => false,

@@ -85,7 +85,7 @@ pub fn main_artist(a: &str) -> String {
 /// top candidates so "Refresh" gives other rows.
 pub fn seeds(lib: &Library, now: u64, n: usize, salt: u64) -> Vec<Track> {
     const MONTH: u64 = 30 * 86_400_000;
-    let ok = |id: &str| lib.tracks.get(id).filter(|t| t.anime.is_none() && t.kind != "radio" && !t.title.trim().is_empty());
+    let ok = |id: &str| lib.tracks.get(id).filter(|t| t.is_music() && t.kind != "radio" && !t.title.trim().is_empty());
     let mut score: HashMap<&str, (u32, u64)> = HashMap::new();
     for (id, at) in &lib.history {
         if *at + MONTH < now || ok(id).is_none() { continue; }
@@ -135,7 +135,7 @@ pub struct MixSeed {
 pub fn daily_mix_seeds(lib: &Library, now: u64, n: usize) -> Vec<MixSeed> {
     const DAYS90: u64 = 90 * 86_400_000;
     let day = now / 86_400_000;
-    let ok = |id: &str| lib.tracks.get(id).filter(|t| t.anime.is_none() && t.kind != "radio" && t.kind != "podcast" && !t.title.trim().is_empty());
+    let ok = |id: &str| lib.tracks.get(id).filter(|t| t.is_music() && t.kind != "radio" && t.kind != "podcast" && !t.title.trim().is_empty());
     // song score: recent plays count most, then all-time plays, then a like
     let mut song: HashMap<&str, u64> = HashMap::new();
     for (id, at) in &lib.history { if *at + DAYS90 >= now && ok(id).is_some() { *song.entry(id.as_str()).or_default() += 10; } }
@@ -226,7 +226,7 @@ fn two_row(it: &serde_json::Value) -> Option<Card> {
         let t = Track {
             id: format!("yt_{vid}"), kind: "youtube".into(), path: None, video_id: Some(vid.into()),
             url: Some(format!("https://music.youtube.com/watch?v={vid}")), title, artist, album: String::new(), duration: 0.0,
-            cover: Some(format!("https://i.ytimg.com/vi/{vid}/hqdefault.jpg")), added_at: crate::now_ms(), video: false, anime: None, episode: None, offset: 0.0, genre: String::new(), year: 0,
+            cover: Some(format!("https://i.ytimg.com/vi/{vid}/hqdefault.jpg")), added_at: crate::now_ms(), video: false, anime: None, episode: None, offset: 0.0, genre: String::new(), year: 0, book: false,
         };
         return Some(Card::track(t));
     }
@@ -398,13 +398,13 @@ mod tests {
     use super::*;
     fn t(id: &str, artist: &str) -> Track {
         Track { id: id.into(), kind: "youtube".into(), path: None, video_id: Some(id.into()), url: None, title: id.into(), artist: artist.into(),
-            album: String::new(), duration: 0.0, cover: None, added_at: 0, video: false, anime: None, episode: None, offset: 0.0, genre: String::new(), year: 0 }
+            album: String::new(), duration: 0.0, cover: None, added_at: 0, video: false, anime: None, episode: None, offset: 0.0, genre: String::new(), year: 0, book: false }
     }
 
     #[test]
     fn daily_mixes() {
         let t = |id: &str, artist: &str| Track { id: id.into(), kind: "youtube".into(), path: None, video_id: Some(id.into()), url: None, title: id.into(), artist: artist.into(),
-            album: String::new(), duration: 0.0, cover: None, added_at: 0, video: false, anime: None, episode: None, offset: 0.0, genre: String::new(), year: 0 };
+            album: String::new(), duration: 0.0, cover: None, added_at: 0, video: false, anime: None, episode: None, offset: 0.0, genre: String::new(), year: 0, book: false };
         let mut lib = Library::default();
         for (id, a) in [("a1", "Alpha"), ("a2", "Alpha feat. X"), ("b1", "Beta"), ("c1", "Gamma"), ("d1", "Delta")] { lib.tracks.insert(id.into(), t(id, a)); }
         let now = 1000 * 86_400_000;

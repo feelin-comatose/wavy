@@ -57,7 +57,7 @@ impl App {
         let name = match &self.artist.data { Some(Ok(a)) => a.name.clone(), _ => self.artist.name.clone() };
         if name.is_empty() { self.artist.local.clear(); return; }
         let s = self.store.lock().unwrap();
-        let mut v: Vec<&Track> = s.lib.tracks.values().filter(|t| t.anime.is_none() && t.kind != "radio" && by_artist(&t.artist, &name)).collect();
+        let mut v: Vec<&Track> = s.lib.tracks.values().filter(|t| t.is_music() && t.kind != "radio" && by_artist(&t.artist, &name)).collect();
         // most played first, then newest
         v.sort_by_key(|t| (std::cmp::Reverse(s.lib.plays.get(&t.id).copied().unwrap_or(0)), std::cmp::Reverse(t.added_at)));
         self.artist.local = v.into_iter().map(|t| t.id.clone()).collect();

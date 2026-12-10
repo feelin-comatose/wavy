@@ -277,7 +277,7 @@ mod tests {
     use super::*;
     fn t(v: &str) -> Track {
         Track { id: format!("yt_{v}"), kind: "youtube".into(), path: None, video_id: Some(v.into()), url: None, title: v.into(), artist: String::new(),
-            album: String::new(), duration: 0.0, cover: None, added_at: 0, video: false, anime: None, episode: None, offset: 0.0, genre: String::new(), year: 0 }
+            album: String::new(), duration: 0.0, cover: None, added_at: 0, video: false, anime: None, episode: None, offset: 0.0, genre: String::new(), year: 0, book: false }
     }
     #[test]
     fn mixes_round_robin_without_repeats() {

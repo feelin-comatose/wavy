@@ -62,6 +62,7 @@ impl App {
         self.lfm_np = None;
         self.lfm_done = None;
         self.pod_before_load(&t);
+        self.book_before_load(&t);
         self.token += 1;
         self.current = Some(t.clone());
         self.shown_at = Instant::now();

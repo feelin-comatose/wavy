@@ -72,7 +72,7 @@ fn credits(field: &str) -> Vec<String> {
 pub fn library_artists(lib: &crate::store::Library) -> Vec<(String, Vec<String>)> {
     let mut by: std::collections::HashMap<String, (std::collections::HashMap<String, usize>, Vec<String>)> = Default::default();
     let key_of = |s: &str| -> String { s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect() };
-    let tracks: Vec<&crate::Track> = lib.tracks.values().filter(|t| t.anime.is_none() && t.kind != "radio" && t.kind != "podcast").collect();
+    let tracks: Vec<&crate::Track> = lib.tracks.values().filter(|t| t.is_music() && t.kind != "radio" && t.kind != "podcast").collect();
     let mut mains: Vec<String> = vec![];
     for t in &tracks {
         let name = lookup_name(&t.artist);
@@ -247,7 +247,7 @@ mod tests {
     fn artists_of_the_library() {
         let mut lib = crate::store::Library::default();
         let t = |id: &str, artist: &str| crate::Track { id: id.into(), kind: "local".into(), path: None, video_id: None, url: None, title: id.into(), artist: artist.into(),
-            album: String::new(), duration: 0.0, cover: None, added_at: 0, video: false, anime: None, episode: None, offset: 0.0, genre: String::new(), year: 0 };
+            album: String::new(), duration: 0.0, cover: None, added_at: 0, video: false, anime: None, episode: None, offset: 0.0, genre: String::new(), year: 0, book: false };
         for x in [t("1", "Daft Punk"), t("2", "daft punk, Pharrell Williams"), t("3", "Daft Punk"), t("4", "Radiohead"), t("5", "YouTube"), t("6", ""),
             t("7", "Pharrell Williams"), t("8", "Simon & Garfunkel"), t("9", "Radiohead feat. Daft Punk")] { lib.tracks.insert(x.id.clone(), x); }
         let a = library_artists(&lib);
@@ -314,7 +314,7 @@ impl YouTube {
             let t = Track {
                 id: format!("yt_{}", v.id), kind: "youtube".into(), path: None, url: Some(format!("https://music.youtube.com/watch?v={}", v.id)),
                 cover: Some(format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", v.id)), title: v.name, artist: a.name.clone(), album: String::new(),
-                duration: v.duration.unwrap_or(0) as f64, video_id: Some(v.id), added_at: crate::now_ms(), video: false, anime: None, episode: None, offset: 0.0, genre: String::new(), year: 0,
+                duration: v.duration.unwrap_or(0) as f64, video_id: Some(v.id), added_at: crate::now_ms(), video: false, anime: None, episode: None, offset: 0.0, genre: String::new(), year: 0, book: false,
             };
             Some((at, t))
         }).collect();

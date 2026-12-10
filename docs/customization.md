@@ -18,7 +18,7 @@ Contents:
 [Stream](#stream) · [YouTube](#youtube) · [Cache and offline](#cache-and-offline) ·
 [Scrobbling](#scrobbling) · [Anime](#anime) · [Video](#video) · [Sync with the phone](#sync-with-the-phone) ·
 [Listen together](#listen-together) · [Spotify](#spotify) · [Own music server](#own-music-server) · [Music folders](#music-folders) ·
-[Folders](#folders) · [Editing tracks](#editing-tracks) · [Tags and covers](#tags-and-covers) · [Podcasts](#podcasts) ·
+[Folders](#folders) · [Editing tracks](#editing-tracks) · [Tags and covers](#tags-and-covers) · [Podcasts](#podcasts) · [Audiobooks](#audiobooks) ·
 [Addons](#addons) · [Backups](#backups) · [Updates](#updates) · [Where settings live](#where-settings-live)
 
 ## Language
@@ -45,8 +45,8 @@ restart. On the PC the tray menu follows after a restart.
 | **Interface size** | 100% | Scales the whole interface from 80% to 160%: text, buttons, covers. Handy on a 4K screen or a small laptop. On the PC `Ctrl+plus` and `Ctrl+minus` change it in 10% steps and `Ctrl+0` brings back 100%. *Phone too.* |
 | **Compact track list** | Off | Lower rows with smaller covers, so more songs fit on screen. *Phone too.* |
 | **Show in lists: covers / numbers / album / duration** | All on | Turn off the columns you don't need. With numbers off, the playing song still gets its icon. *Phone too, except album* (the phone has no album column). |
-| **In the sidebar** | All shown | Untick sections you never use: Albums, Artists, Folders, Liked, Recap, Search, For you, Anime, Podcasts, Smart playlists. Library, playlists and Settings always stay. *Phone:* the Anime and Search tabs can be hidden. |
-| **Open at startup** | Library | The page Wavy opens on: Library, Liked, Albums, Artists, Folders, For you, Anime, Podcasts, Search or Recap. *Phone:* Library, Playlists, Anime or Search. |
+| **In the sidebar** | All shown | Untick sections you never use: Albums, Artists, Folders, Liked, Recap, Search, For you, Anime, Podcasts, Audiobooks, Smart playlists. Library, playlists and Settings always stay. *Phone:* the Anime and Search tabs can be hidden. |
+| **Open at startup** | Library | The page Wavy opens on: Library, Liked, Albums, Artists, Folders, For you, Anime, Podcasts, Audiobooks, Search or Recap. *Phone:* Library, Playlists, Anime or Search. |
 | **Sidebar width** | 232 px | 190–320 px. Wider shows longer playlist names. |
 | **Player shows the time left** | Off | The player shows "-2:31" (time left) instead of the song's length. Clicking (tapping) the time in the player switches it too. *Phone too.* |
 | **Lyrics text size** | 15 | 12–28. The current line is a bit bigger. The phone shows lyrics slightly larger at the same value. *Phone too.* |
@@ -285,6 +285,21 @@ Last.fm or ListenBrainz.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | **Check for new episodes** | Every 6 h | By hand, every hour, every 6 hours or once a day. **Check for new** on the Podcasts page checks right away. |
+
+## Audiobooks
+
+**PC.** Audiobooks have their own page in the sidebar, which appears once you have one. `.m4b` files and
+files tagged with an audiobook genre ("Audiobook", "Spoken Word", "Аудиокнига"…) go there by themselves
+when added; any other file of yours moves there from its right-click menu, **Move to Audiobooks** (and
+back with **Move back to music**). The files of one album make one book.
+
+- A book **continues where it stopped**, even after another song or a restart. The page shows how much
+  is left; right-click a book to **start over** or **mark it as finished**.
+- **Chapters** come from the file (M4B/MP4, MP3 and Ogg/Opus chapter marks). While a book plays, the
+  chapter's name is under its title, the bookmark button in the player lists the chapters, and
+  **Previous/Next** jump between chapters (Previous goes to the start of the chapter first).
+- Books stay out of your music: the library list, shuffle, albums, smart playlists, "For you", Recap
+  and scrobbling.
 
 ## Addons
 
