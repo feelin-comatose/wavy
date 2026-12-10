@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 pub struct TagSettings {
     /// Also write accepted tags and covers into the music files (otherwise only Wavy's library changes).
     pub write_files: bool,
+    /// "Rename files from tags": the last pattern used ("" — "{artist} - {title}").
+    pub rename_pattern: String,
 }
 
 /// What MusicBrainz says about a song.

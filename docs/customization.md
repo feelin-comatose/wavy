@@ -214,8 +214,14 @@ address, user, password. Only a key derived from the password is stored.
 
 ## Music folders
 
-**PC.** New files in these folders join the library by themselves (checked every 5 minutes).
-Songs you delete aren't added back.
+**PC.** Wavy watches these folders while it runs: a new file joins the library a few seconds after
+it appears (and every 5 minutes Wavy checks again, for drives that don't report changes). Songs you
+delete aren't added back. If you move or rename a file inside a watched folder, the song keeps its
+place in playlists, its like and its plays; tags you change in another program show up too.
+
+To name your files from their tags, select songs, right-click → **Rename files…** and pick a
+pattern such as `{artist} - {title}` (also `{album}`, `{year}`, `{genre}`). The dialog shows every
+new name before anything changes; a name that's already taken is skipped.
 
 ## Folders
 

@@ -30,6 +30,7 @@ mod wasapi;
 mod listen;
 mod gapless;
 mod smart;
+mod watch;
 use theme::p as th;
 
 use eframe::egui::{self, Align, Align2, Color32, ColorImage, CornerRadius, FontId, Id, Layout, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, TextureOptions, Vec2};
@@ -168,6 +169,8 @@ enum Modal {
     EditTrack { id: String, title: String, artist: String, album: String },
     /// a user's smart playlist being built or edited (smart.rs)
     SmartEdit(wavy_core::rules::SmartList),
+    /// renaming files from tags: songs, pattern (watch.rs)
+    RenameFiles { ids: Vec<String>, pattern: String },
     Dupes { groups: Vec<Vec<String>> },
     Folder { id: String, name: String },
     /// Spotify tracks not found on YouTube: (playlist to add to; tracks)
@@ -194,6 +197,8 @@ enum Act {
     Pod(podcasts::PodAct), Tag(tagfix::TagAct),
     /// a user's smart playlist saved; deleted (smart.rs)
     SmartSave(wavy_core::rules::SmartList), SmartDelete(String),
+    /// rename these songs' files from their tags with a pattern (watch.rs)
+    RenameFiles(Vec<String>, String),
     /// headphone correction, exclusive output (hifi.rs)
     Hifi(hifi::Cmd),
     /// own background picture: choose one (dialog), remove it
@@ -432,6 +437,8 @@ struct App {
     /// followed artists' new uploads: last check (every 6 hours, the first a minute after launch), running
     releases_checked: Instant, releases_busy: bool,
     watch_busy: Arc<std::sync::atomic::AtomicBool>,
+    /// live watching of the music folders (watch.rs)
+    watch: watch::Watch,
     /// internet radio playing now: track id, station buffer, last song title shown
     station: Option<(String, wavy_core::radio::Radio, String)>,
     /// radio connection lost: when to try again
@@ -518,7 +525,7 @@ impl App {
             show_video: false, fullscreen: false, video: None, video_loading: None, video_dl: None, video_error: None, upd: None, upd_checked: None, started: Instant::now(), pre_fullscreen: None, restore_window: None,
             _hotkeys: hotkeys, hk_rx, hk_keys, hk_capture: None,
             media_info: None, audio_sel: 0, sub_sel: None, watched_mark: None,
-            ff, reload_after_ff: false, exporting: false, cut_retries: None, counted: None, drag_ids: None, drop_at: None, hover_row: None, drag_queue: None, muted_vol: 0.0, focus_filter: false, quitting: false, sleep: None, radio: Vec::new(), show_lyrics: false, lyrics: None, lyrics_line: None, stats_period: 0, skips: None, auto_skipped: HashSet::new(), next_ep: None, stay_ep: None, shiki_code: String::new(), twitch: None, sr_tx, sr_rx, skip_vote: Default::default(), remote: { let (t, r) = channel(); (Default::default(), Default::default(), t, r) }, reward_bind: false, themes_busy: None, palette: None, docs_anchor: None, sound_open: false, acc: AccState::Off, google_login: None, wave_on: false, wave_busy: false, foryou: Default::default(), artist: Default::default(), hifi: Default::default(), lfm_np: None, lfm_done: None, lfm_started: 0, lfm_token: None, twitch_device: None, sr_last: Default::default(), sr_by: HashMap::new(), cache_size: None, cache_trimmed: Instant::now() - Duration::from_secs(3600), cache_counting: false, wifi: None, xfaded: None, gapless: None, gapless_skip: None, tray: None, instance: None, cjk_loaded: false, cjk_check: Instant::now() - Duration::from_secs(60), api_rx, addon_list: Vec::new(), addon_run: Default::default(), api_token, api_pushed: Instant::now(), devices: None, undo: None, watch_checked: Instant::now() - Duration::from_secs(290), releases_checked: Instant::now() - Duration::from_secs(6 * 3600 - 60), releases_busy: false, watch_busy: Default::default(), station: None, radio_retry: None, lb_input: String::new(), lb_busy: false, spectrum: viz::Spectrum::new(32), al_input: String::new(), al_busy: false, sub_form: Default::default(), romaji: None, listen: Default::default(), bg_tex: None,
+            ff, reload_after_ff: false, exporting: false, cut_retries: None, counted: None, drag_ids: None, drop_at: None, hover_row: None, drag_queue: None, muted_vol: 0.0, focus_filter: false, quitting: false, sleep: None, radio: Vec::new(), show_lyrics: false, lyrics: None, lyrics_line: None, stats_period: 0, skips: None, auto_skipped: HashSet::new(), next_ep: None, stay_ep: None, shiki_code: String::new(), twitch: None, sr_tx, sr_rx, skip_vote: Default::default(), remote: { let (t, r) = channel(); (Default::default(), Default::default(), t, r) }, reward_bind: false, themes_busy: None, palette: None, docs_anchor: None, sound_open: false, acc: AccState::Off, google_login: None, wave_on: false, wave_busy: false, foryou: Default::default(), artist: Default::default(), hifi: Default::default(), lfm_np: None, lfm_done: None, lfm_started: 0, lfm_token: None, twitch_device: None, sr_last: Default::default(), sr_by: HashMap::new(), cache_size: None, cache_trimmed: Instant::now() - Duration::from_secs(3600), cache_counting: false, wifi: None, xfaded: None, gapless: None, gapless_skip: None, tray: None, instance: None, cjk_loaded: false, cjk_check: Instant::now() - Duration::from_secs(60), api_rx, addon_list: Vec::new(), addon_run: Default::default(), api_token, api_pushed: Instant::now(), devices: None, undo: None, watch_checked: Instant::now() - Duration::from_secs(290), releases_checked: Instant::now() - Duration::from_secs(6 * 3600 - 60), releases_busy: false, watch_busy: Default::default(), watch: Default::default(), station: None, radio_retry: None, lb_input: String::new(), lb_busy: false, spectrum: viz::Spectrum::new(32), al_input: String::new(), al_busy: false, sub_form: Default::default(), romaji: None, listen: Default::default(), bg_tex: None,
         };
         app.fix_episode_numbers();
         if s.yt_account && !s.yt_cookies.is_empty() { app.connect_account(&cc.egui_ctx); }
@@ -538,6 +545,7 @@ impl App {
         app.start_addons();
         app.backfill_english();
         app.backfill_tags(refresh);
+        app.watch_sync(&ctx);
         // "Open with Wavy"
         let args: Vec<PathBuf> = std::env::args().skip(1).map(PathBuf::from).filter(|p| p.exists()).collect();
         if !args.is_empty() { app.apply(Act::ImportPaths(args, None), &ctx); }
@@ -1120,6 +1128,7 @@ impl App {
                 self.store.lock().unwrap().save_smart(l);
                 self.view = View::Smart(format!("custom:{id}"));
             }
+            Act::RenameFiles(ids, pattern) => self.rename_files(&ids, &pattern, ctx),
             Act::SmartDelete(id) => {
                 self.store.lock().unwrap().delete_smart(&id);
                 if self.view == View::Smart(format!("custom:{id}")) { self.view = View::Library; }
@@ -1309,11 +1318,13 @@ impl App {
                 if list.iter().any(|w| w.path == path) { return; }
                 list.push(wavy_core::store::WatchFolder { path, last_scan: 0 });
                 self.store.lock().unwrap().patch_settings(&json!({"watchFolders": list}));
+                self.watch_sync(ctx);
                 self.scan_watched(ctx);
             }
             Act::WatchRemove(path) => {
                 let list: Vec<_> = self.settings().watch_folders.into_iter().filter(|w| w.path != path).collect();
                 self.store.lock().unwrap().patch_settings(&json!({"watchFolders": list}));
+                self.watch_sync(ctx);
             }
             Act::WatchScan => self.scan_watched(ctx),
             Act::SubsonicOpen => {
@@ -3880,33 +3891,6 @@ impl App {
         self.api_tick(ctx);
     }
 
-    /// Watched folders: add files that appeared since the last scan (the first scan takes everything).
-    /// Deleted tracks don't come back: their files are older than the last scan.
-    fn scan_watched(&mut self, ctx: &egui::Context) {
-        use std::sync::atomic::Ordering;
-        self.watch_checked = Instant::now();
-        let folders = self.settings().watch_folders;
-        if folders.is_empty() || self.watch_busy.swap(true, Ordering::SeqCst) { return; }
-        let (store, covers, busy, tx, c) = (self.store.clone(), self.covers.clone(), self.watch_busy.clone(), self.tx.clone(), ctx.clone());
-        std::thread::spawn(move || {
-            let mut added = 0;
-            for w in folders {
-                let started = wavy_core::now_ms();
-                let dir = PathBuf::from(&w.path);
-                if !dir.is_dir() { continue; } // a disconnected drive: try again next time, don't move last_scan
-                let files: Vec<PathBuf> = { let s = store.lock().unwrap(); local::changed_since(&dir, w.last_scan).into_iter().filter(|f| !s.lib.tracks.contains_key(&local::local_id(f))).collect() };
-                let res = if files.is_empty() { None } else { Some(local::import_paths(&files, &covers, |_, _| {})) };
-                let mut s = store.lock().unwrap();
-                if let Some(res) = res { added += res.tracks.len(); s.add_tracks(res.tracks); }
-                if let Some(x) = s.lib.settings.watch_folders.iter_mut().find(|x| x.path == w.path) { x.last_scan = started; }
-                s.save();
-            }
-            if added > 0 { wavy_core::log(&format!("папки с музыкой: добавлено {added}")); let _ = tx.send(Bg::Status(lf!("Новое в папках с музыкой: {added}", "New in your music folders: {added}"))); }
-            busy.store(false, Ordering::SeqCst);
-            c.request_repaint();
-        });
-    }
-
     /// Remember a delete for Undo (the bar with the button shows for a few seconds).
     fn offer_undo(&mut self, r: wavy_core::store::Removed, msg: String) {
         if r.is_empty() { return; }
@@ -3968,7 +3952,7 @@ impl App {
     /// Addon API: run commands from addons, publish the player state a few times a second, notice exited addons.
     fn api_tick(&mut self, ctx: &egui::Context) {
         // watched music folders: every 5 minutes (the first time ~10 s after launch)
-        if self.watch_checked.elapsed() > Duration::from_secs(300) { self.scan_watched(ctx); }
+        if self.watch_checked.elapsed() > Duration::from_secs(300) || self.watch.due() { self.scan_watched(ctx); }
         // an idle window doesn't redraw on its own — ask to be woken for the next check
         if !self.settings().watch_folders.is_empty() { ctx.request_repaint_after(Duration::from_secs(300).saturating_sub(self.watch_checked.elapsed()) + Duration::from_millis(50)); }
         // followed artists' new uploads: every 6 hours
@@ -4297,6 +4281,7 @@ impl App {
                 Modal::TagFix(r) => self.tagfix_modal(ui, r, acts, &mut close),
                 Modal::EditMany(m) => self.edit_many_modal(ui, m, acts, &mut close),
                 Modal::SmartEdit(l) => self.smart_edit_modal(ui, l, acts, &mut close),
+                Modal::RenameFiles { ids, pattern } => self.rename_modal(ui, ids, pattern, acts, &mut close),
                 Modal::Dupes { groups } => {
                     let n: usize = groups.iter().map(|g| g.len() - 1).sum();
                     ui.label(RichText::new(lf!("Дубли: {n}", "Duplicates: {n}")).size(20.0).family(bold()));
@@ -5000,7 +4985,7 @@ impl App {
                             }
                         }
                         section(ui, l!("Папки с музыкой", "Music folders"));
-                        ui.label(RichText::new(l!("Новые файлы в этих папках сами появляются в библиотеке (проверка раз в 5 минут). Удалённые из библиотеки треки обратно не добавляются.", "New files in these folders show up in the library on their own (checked every 5 minutes). Tracks you delete from the library aren't added back.")).color(th().muted).size(12.5));
+                        ui.label(RichText::new(l!("Новые файлы в этих папках появляются в библиотеке за несколько секунд; перемещённые и переименованные файлы сохраняют лайки и плейлисты. Удалённые из библиотеки треки обратно не добавляются.", "New files in these folders show up in the library within seconds; moved or renamed files keep their likes and playlists. Tracks you delete from the library aren't added back.")).color(th().muted).size(12.5));
                         for w in &s.watch_folders {
                             ui.horizontal(|ui| {
                                 ui.add(egui::Label::new(RichText::new(&w.path).color(th().text)).truncate());
@@ -5508,6 +5493,7 @@ fn track_menu(ui: &mut egui::Ui, ids: &[String], t: &Track, pid: Option<&str>, p
     if let Some(p) = pid { if ui.button(l!("Убрать из плейлиста", "Remove from playlist")).clicked() { acts.push(Act::RemoveFrom(p.into(), ids.clone())); ui.close(); } }
     if ids.len() > 1 {
         if ui.button(lf!("Изменить {} треков…", "Edit {} tracks…", ids.len())).clicked() { acts.push(Act::Tag(tagfix::TagAct::OpenEdit(ids.clone()))); ui.close(); }
+        if t.is_local() && ui.button(lf!("Переименовать файлы ({})…", "Rename files ({})…", ids.len())).on_hover_text(l!("Назвать файлы по тегам: «Исполнитель - Название»…", "Name the files from their tags: “Artist - Title”…")).clicked() { acts.push(Act::Modal(Modal::RenameFiles { ids: ids.clone(), pattern: String::new() })); ui.close(); }
         if t.is_local() && ui.button(lf!("Теги с MusicBrainz ({})…", "Tags from MusicBrainz ({})…", ids.len())).on_hover_text(l!("Найти верные теги и обложки для своих файлов среди выбранных", "Find the right tags and covers for your own files among the selected")).clicked() { acts.push(Act::Tag(tagfix::TagAct::Lookup(ids.clone()))); ui.close(); }
     }
     if ids.len() == 1 {
@@ -5520,6 +5506,7 @@ fn track_menu(ui: &mut egui::Ui, ids: &[String], t: &Track, pid: Option<&str>, p
         }
         if artist_linkable(t) && ui.button(l!("Перейти к исполнителю", "Go to artist")).on_hover_text(wavy_core::artist::lookup_name(&t.artist)).clicked() { acts.push(Act::Artist(artist::by_name(&t.artist))); ui.close(); }
         if ui.button(l!("Изменить…", "Edit…")).clicked() { acts.push(Act::Modal(Modal::EditTrack { id: t.id.clone(), title: t.title.clone(), artist: t.artist.clone(), album: t.album.clone() })); ui.close(); }
+        if t.is_local() && !t.is_cue() && t.anime.is_none() && ui.button(l!("Переименовать файл…", "Rename the file…")).on_hover_text(l!("Назвать файл по тегам: «Исполнитель - Название»…", "Name the file from its tags: “Artist - Title”…")).clicked() { acts.push(Act::Modal(Modal::RenameFiles { ids: ids.clone(), pattern: String::new() })); ui.close(); }
         if t.is_local() && t.anime.is_none() && ui.button(l!("Теги с MusicBrainz…", "Tags from MusicBrainz…")).on_hover_text(l!("Найти верные название, исполнителя, альбом и обложку", "Find the right title, artist, album and cover")).clicked() { acts.push(Act::Tag(tagfix::TagAct::Lookup(ids.clone()))); ui.close(); }
         if let Some(p) = &t.path { if ui.button(l!("Показать в папке", "Show in folder")).clicked() { acts.push(Act::Reveal(p.clone())); ui.close(); } }
         if let Some(u) = &t.url { if ui.button(l!("Открыть в браузере", "Open in browser")).clicked() { acts.push(Act::OpenUrl(u.clone())); ui.close(); } }

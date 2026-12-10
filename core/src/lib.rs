@@ -7,6 +7,7 @@ pub mod radio;
 pub mod recs;
 pub mod romaji;
 pub mod rules;
+pub mod organize;
 pub mod anilist;
 pub mod artist;
 pub mod autoeq;

@@ -22,6 +22,7 @@ matroska-demuxer = "0.8"
 self-replace = "1.5"
 url = "2"
 souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] }
+notify = "8"
 
 [target.'cfg(windows)'.dependencies]
 tray-icon = { version = "0.21", default-features = false }

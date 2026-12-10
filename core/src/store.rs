@@ -569,6 +569,14 @@ impl Store {
         }
     }
 
+    /// A song's file moved or was renamed: the song keeps its id (plays, likes, playlists stay).
+    pub fn set_paths(&mut self, moved: &[(String, std::path::PathBuf)]) {
+        for (id, p) in moved {
+            if let Some(t) = self.lib.tracks.get_mut(id) { t.path = Some(p.to_string_lossy().into_owned()); }
+        }
+        if !moved.is_empty() { self.save(); }
+    }
+
     /// Adds or replaces a user's smart playlist.
     pub fn save_smart(&mut self, list: crate::rules::SmartList) {
         match self.lib.smart_lists.iter_mut().find(|l| l.id == list.id) { Some(l) => *l = list, None => self.lib.smart_lists.push(list) }
