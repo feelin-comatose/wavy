@@ -274,6 +274,8 @@ pub struct Library {
     pub releases_seen: Vec<String>,
     /// Podcast subscriptions with their episodes (not tracks: they stay out of music stats).
     pub podcasts: Vec<crate::podcast::Podcast>,
+    /// Loudness measured by Wavy for songs without ReplayGain tags (by track id): Sound → Normalize volume.
+    pub gains: HashMap<String, crate::loudness::Gain>,
 }
 
 /// What a remove/delete took out of the library, so it can be put back (Undo).

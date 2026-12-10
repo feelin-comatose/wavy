@@ -36,6 +36,8 @@ pub struct Audio {
     queued: Option<Queued>,
     /// the next local file is a CUE sheet's song: (start in the file, length), seconds
     pub span: Option<(f64, f64)>,
+    /// the next song's loudness as Wavy measured it (a volume factor), for files without ReplayGain tags
+    pub measured: Option<f32>,
 }
 
 /// A song appended behind the playing one, so it starts on the very next sample (no gap).
@@ -55,7 +57,7 @@ pub fn output_devices() -> Vec<String> {
 
 impl Audio {
     pub fn new(device: &str) -> Self {
-        let mut a = Self { _sink: None, player: None, duration: 0.0, loaded: false, error: None, stream: None, volume: 1.0, play_after: false, ffmpeg: None, fx: Default::default(), pos: Default::default(), fading: Vec::new(), fade_in: None, device: device.to_string(), rg_album: false, exclusive: false, excl: None, notice: None, excl_err: String::new(), queued: None, span: None };
+        let mut a = Self { _sink: None, player: None, duration: 0.0, loaded: false, error: None, stream: None, volume: 1.0, play_after: false, ffmpeg: None, fx: Default::default(), pos: Default::default(), fading: Vec::new(), fade_in: None, device: device.to_string(), rg_album: false, exclusive: false, excl: None, notice: None, excl_err: String::new(), queued: None, span: None, measured: None };
         a.open();
         a
     }
@@ -140,7 +142,7 @@ impl Audio {
         let dec = rodio::Decoder::builder().with_data(std::io::BufReader::new(reader)).with_seekable(false).with_hint(&hint)
             .build().map_err(|e| lf!("не удалось декодировать поток: {e}", "couldn't decode the stream: {e}"))?;
         self.duration = 0.0; // the stream's duration is unknown — take it from the track
-        p.append(crate::fx::Fx::new(dec, self.fx.clone(), self.pos.clone()));
+        p.append(crate::fx::Fx::new(dec, self.fx.clone(), self.pos.clone()).with_replaygain(self.measured));
         p.set_volume(if self.fade_in.is_some() { 0.0 } else { volume });
         p.play();
         self.loaded = true;
@@ -175,7 +177,7 @@ impl Audio {
     /// Gapless: append the next song (a complete local or cached audio file) behind the playing one,
     /// so the output goes from the last sample of this song to the first of the next with nothing between.
     /// Only for the normal output, and only once the current song is fully downloaded.
-    pub fn queue_next(&mut self, path: &Path, rg_album: bool, span: Option<(f64, f64)>) -> Result<(), String> {
+    pub fn queue_next(&mut self, path: &Path, rg_album: bool, span: Option<(f64, f64)>, measured: Option<f32>) -> Result<(), String> {
         if self.excl.is_some() || self.queued.is_some() || !self.loaded { return Err("busy".into()); }
         if self.stream.as_ref().is_some_and(|(dl, pending)| !dl.done() || pending.is_some()) { return Err("still downloading".into()); }
         let p = self.player.as_ref().ok_or("no output")?;
@@ -191,8 +193,8 @@ impl Audio {
                 let src = FfAudio::open(ff, path, 0, 0.0)?;
                 let (mut duration, cancel, pos) = (src.duration.unwrap_or(0.0), std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)), crate::fx::Pos::default());
                 match span {
-                    Some((at, len)) => { duration = len; p.append(crate::fx::Fx::new(Cancel { inner: Span::new(src, at, len), cancel: cancel.clone() }, self.fx.clone(), pos.clone())); }
-                    None => p.append(crate::fx::Fx::new(Cancel { inner: src, cancel: cancel.clone() }, self.fx.clone(), pos.clone())),
+                    Some((at, len)) => { duration = len; p.append(crate::fx::Fx::new(Cancel { inner: Span::new(src, at, len), cancel: cancel.clone() }, self.fx.clone(), pos.clone()).with_replaygain(measured)); }
+                    None => p.append(crate::fx::Fx::new(Cancel { inner: src, cancel: cancel.clone() }, self.fx.clone(), pos.clone()).with_replaygain(measured)),
                 }
                 self.queued = Some(Queued { pos, duration, cancel });
                 return Ok(());
@@ -201,7 +203,7 @@ impl Audio {
         let mut duration = rodio::Source::total_duration(&dec).map(|d| d.as_secs_f64()).unwrap_or(0.0);
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let pos = crate::fx::Pos::default();
-        let rg = wavy_core::local::replaygain_of(path, rg_album);
+        let rg = wavy_core::local::replaygain_of(path, rg_album).or(measured);
         match span {
             Some((at, len)) => {
                 duration = len;
@@ -322,8 +324,8 @@ impl Audio {
                 let src = FfAudio::open(ff, path, 0, 0.0)?;
                 self.duration = src.duration.unwrap_or(0.0);
                 match self.span {
-                    Some((at, len)) => { self.duration = len; p.append(crate::fx::Fx::new(Span::new(src, at, len), self.fx.clone(), self.pos.clone())); }
-                    None => p.append(crate::fx::Fx::new(src, self.fx.clone(), self.pos.clone())),
+                    Some((at, len)) => { self.duration = len; p.append(crate::fx::Fx::new(Span::new(src, at, len), self.fx.clone(), self.pos.clone()).with_replaygain(self.measured)); }
+                    None => p.append(crate::fx::Fx::new(src, self.fx.clone(), self.pos.clone()).with_replaygain(self.measured)),
                 }
                 p.set_volume(if self.fade_in.is_some() { 0.0 } else { volume });
                 p.play();
@@ -332,7 +334,7 @@ impl Audio {
             }
         };
         self.duration = rodio::Source::total_duration(&dec).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-        let rg = wavy_core::local::replaygain_of(path, self.rg_album);
+        let rg = wavy_core::local::replaygain_of(path, self.rg_album).or(self.measured);
         match self.span {
             Some((at, len)) => { self.duration = len; p.append(crate::fx::Fx::new(Span::new(dec, at, len), self.fx.clone(), self.pos.clone()).with_replaygain(rg)); }
             None => p.append(crate::fx::Fx::new(dec, self.fx.clone(), self.pos.clone()).with_replaygain(rg)),
@@ -586,6 +588,37 @@ impl rodio::Source for AudioOfVideo {
         self.buf.clear();
         self.pos = 0;
         Ok(())
+    }
+}
+
+/// Loudness of a whole song (or a CUE song's slice of its file): feeds every sample to a meter.
+/// Formats the built-in decoder lacks go through ffmpeg. `stop` ends it early (None).
+pub fn measure(path: &Path, span: Option<(f64, f64)>, ffmpeg: Option<&Path>, stop: &std::sync::atomic::AtomicBool) -> Result<Option<wavy_core::loudness::Meter>, String> {
+    fn run<S: rodio::Source>(src: S, stop: &std::sync::atomic::AtomicBool) -> Option<wavy_core::loudness::Meter> {
+        let mut m = wavy_core::loudness::Meter::new(src.channels().get() as usize, src.sample_rate().get());
+        let mut buf = Vec::with_capacity(8192);
+        for x in src {
+            buf.push(x);
+            if buf.len() == 8192 {
+                m.push(&buf);
+                buf.clear();
+                if stop.load(std::sync::atomic::Ordering::Relaxed) { return None; }
+            }
+        }
+        m.push(&buf);
+        Some(m)
+    }
+    let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let mut b = rodio::Decoder::builder().with_data(std::io::BufReader::new(f)).with_byte_len(len).with_seekable(span.is_some());
+    if let Some(ext) = path.extension().and_then(|e| e.to_str()) { b = b.with_hint(ext); }
+    match b.build() {
+        Ok(d) => Ok(match span { Some((at, l)) => run(Span::new(d, at, l), stop), None => run(d, stop) }),
+        Err(e) => {
+            let ff = ffmpeg.ok_or_else(|| e.to_string())?.to_path_buf();
+            let src = FfAudio::open(ff, path, 0, 0.0)?;
+            Ok(match span { Some((at, l)) => run(Span::new(src, at, l), stop), None => run(src, stop) })
+        }
     }
 }
 

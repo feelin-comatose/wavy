@@ -782,6 +782,7 @@ impl App {
 
     fn start_stream(&mut self, dl: wavy_core::stream::Download) {
         let vol = self.settings().volume;
+        self.prepare_output(); // the measured loudness (a stream is never exclusive or a CUE song)
         match self.audio.load_stream(dl, vol * vol) {
             Ok(()) => {
                 self.errors_in_row = 0;

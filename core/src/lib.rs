@@ -19,6 +19,7 @@ pub mod folders;
 pub mod local;
 pub mod lastfm;
 pub mod listenbrainz;
+pub mod loudness;
 pub mod lyrics;
 pub mod markdown;
 pub mod media;

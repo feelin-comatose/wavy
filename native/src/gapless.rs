@@ -16,8 +16,8 @@ impl App {
         match (&self.gapless, want) {
             (Some(q), Some((id, ..))) if *q == id => {}
             (Some(_), _) => { self.audio.cancel_next(); self.gapless = None; }
-            (None, Some((id, path, rg, span))) if self.gapless_skip.as_deref() != Some(id.as_str()) => {
-                match self.audio.queue_next(&path, rg, span) {
+            (None, Some((id, path, rg, span, measured))) if self.gapless_skip.as_deref() != Some(id.as_str()) => {
+                match self.audio.queue_next(&path, rg, span, measured) {
                     Ok(()) => self.gapless = Some(id),
                     // can't be opened ahead (an unusual format): it'll load the usual way when this song ends
                     Err(e) => { wavy_core::log(&format!("без паузы не вышло ({e}) — следующий трек загрузится обычным путём")); self.gapless_skip = Some(id); }
@@ -29,7 +29,7 @@ impl App {
     }
 
     /// The next song to queue now, its file and whether it uses the album ReplayGain; None when it's not time or not possible.
-    fn gapless_candidate(&self) -> Option<(String, PathBuf, bool, Option<(f64, f64)>)> {
+    fn gapless_candidate(&self) -> Option<(String, PathBuf, bool, Option<(f64, f64)>, Option<f32>)> {
         let st = self.settings();
         if st.crossfade > 0.0 || st.repeat == "one" || self.loading || !self.audio.is_playing() || self.audio.exclusive_active() { return None; }
         if self.sleep == Some(Sleep::EndOfTrack) || self.listen.guest() || self.show_video || self.fullscreen { return None; }
@@ -45,7 +45,8 @@ impl App {
         let after = self.queue.get(self.qi + 2).and_then(|id| self.track(id));
         let rg = wavy_core::local::album_gain(&st.hifi.replay_gain, &next, Some(cur), after.as_ref());
         let span = next.is_cue().then_some((next.offset, next.duration));
-        Some((next.id.clone(), path, rg, span))
+        let measured = self.store.lock().unwrap().lib.gains.get(&next.id).map(|g| g.factor(rg));
+        Some((next.id.clone(), path, rg, span, measured))
     }
 
     /// The queued song is playing: the same bookkeeping as `load_current`, without touching the audio.

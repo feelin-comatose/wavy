@@ -16,6 +16,9 @@ pub struct Hifi {
     picking: Option<String>,
     /// the list just arrived: bring it into view
     scroll: bool,
+    /// loudness scan: (songs done, songs to look at) and its stop switch
+    measuring: Option<(usize, usize)>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
 }
 
 pub enum Cmd {
@@ -25,11 +28,16 @@ pub enum Cmd {
     Pick(Headphone),
     /// reopen the current song (exclusive mode switched on or off)
     Reload,
+    /// measure the loudness of songs without ReplayGain tags; stop that
+    Measure,
+    StopMeasure,
 }
 
 pub enum Msg {
     Index(Result<Vec<Headphone>, String>),
     Profile(Headphone, Result<Profile, String>),
+    /// loudness scan progress (done, total); None — finished, with how many songs got measured
+    Measuring(Option<(usize, usize)>, usize),
 }
 
 impl App {
@@ -55,6 +63,18 @@ impl App {
                     c.request_repaint();
                 });
             }
+            Cmd::Measure => {
+                if self.hifi.measuring.is_some() { return; }
+                self.hifi.measuring = Some((0, 0));
+                self.hifi.stop = Default::default();
+                let (store, cache, ff, stop, tx, c) = (self.store.clone(), self.cache.clone(), self.ff.path(), self.hifi.stop.clone(), self.tx.clone(), ctx.clone());
+                std::thread::Builder::new().name("loudness".into()).spawn(move || {
+                    let n = measure_library(&store, &cache, ff.as_deref(), &stop, |d, t| { let _ = tx.send(Bg::Hifi(Msg::Measuring(Some((d, t)), 0))); c.request_repaint(); });
+                    let _ = tx.send(Bg::Hifi(Msg::Measuring(None, n)));
+                    c.request_repaint();
+                }).ok();
+            }
+            Cmd::StopMeasure => self.hifi.stop.store(true, std::sync::atomic::Ordering::Relaxed),
             Cmd::Reload => {
                 let (pos, playing) = (self.audio.position(), self.audio.is_playing());
                 if let Some(t) = self.current.clone().filter(|t| t.is_local() && !t.video) {
@@ -71,6 +91,12 @@ impl App {
                 self.hifi.loading = false;
                 self.hifi.list = Some(r.map(Arc::new));
                 self.hifi.scroll = true;
+            }
+            Msg::Measuring(Some(p), _) => if self.hifi.measuring.is_some() { self.hifi.measuring = Some(p) },
+            Msg::Measuring(None, n) => {
+                self.hifi.measuring = None;
+                self.toast(if n == 0 { l!("Громкость: новых песен без тегов ReplayGain нет", "Loudness: no new songs without ReplayGain tags").to_string() }
+                    else { lf!("Громкость измерена у {n} песен", "Loudness measured for {n} songs") }, false);
             }
             Msg::Profile(h, r) => {
                 self.hifi.picking = None;
@@ -94,6 +120,8 @@ impl App {
         // a CUE song is a slice of a bigger file: the exclusive output plays whole files only
         self.audio.exclusive = wasapi::SUPPORTED && s.hifi.exclusive && cur.as_ref().is_some_and(|t| t.is_local() && !t.video && !t.is_cue());
         self.audio.span = cur.as_ref().filter(|t| t.is_cue()).map(|t| (t.offset, t.duration));
+        // a song without ReplayGain tags that Wavy measured
+        self.audio.measured = cur.as_ref().and_then(|t| self.store.lock().unwrap().lib.gains.get(&t.id).map(|g| g.factor(self.audio.rg_album)));
         let near = |i: Option<usize>| i.and_then(|i| self.queue.get(i)).and_then(|id| self.track(id));
         let (prev, next) = (near(self.qi.checked_sub(1)), near(self.qi.checked_add(1)));
         self.audio.rg_album = cur.as_ref().is_some_and(|t| wavy_core::local::album_gain(&s.hifi.replay_gain, t, prev.as_ref(), next.as_ref()));
@@ -130,6 +158,25 @@ impl App {
             ] {
                 if ui.selectable_label(s.hifi.replay_gain == id, name).on_hover_text(hint).clicked() && s.hifi.replay_gain != id {
                     acts.push(Act::Settings(json!({"hifi": {"replayGain": id}})));
+                }
+            }
+        });
+        // songs without ReplayGain tags: Wavy measures them itself (EBU R128, like ReplayGain 2.0)
+        ui.horizontal(|ui| {
+            match self.hifi.measuring {
+                Some((done, total)) => {
+                    ui.spinner();
+                    ui.label(RichText::new(if total == 0 { l!("Ищу песни без тегов…", "Looking for songs without tags…").to_string() } else { lf!("Измеряю громкость: {done} / {total}", "Measuring loudness: {done} / {total}") }).color(th().muted));
+                    if ui.button(l!("Стоп", "Stop")).clicked() { acts.push(Act::Hifi(Cmd::StopMeasure)); }
+                }
+                None => {
+                    let n = self.store.lock().unwrap().lib.gains.len();
+                    if ui.button(l!("Измерить громкость", "Measure loudness")).on_hover_text(l!(
+                        "Измерить громкость песен без тегов ReplayGain (свои файлы и уже скачанные песни), как это делает ReplayGain 2.0, чтобы выравнивание работало и для них. Идёт в фоне; песни альбома измеряются вместе, так что режим «альбом» тоже работает.",
+                        "Measure the loudness of songs without ReplayGain tags (your own files and songs already downloaded) the way ReplayGain 2.0 does, so normalization works for them too. Runs in the background; an album's songs are measured together, so \"album\" mode works as well.")).clicked() {
+                        acts.push(Act::Hifi(Cmd::Measure));
+                    }
+                    if n > 0 { ui.label(RichText::new(lf!("измерено: {n}", "measured: {n}")).color(th().muted)); }
                 }
             }
         });
@@ -180,5 +227,111 @@ impl App {
                 if r.changed() || std::mem::take(&mut self.hifi.scroll) { ui.scroll_to_cursor(Some(Align::BOTTOM)); }
             }
         }
+    }
+}
+
+/// One song to measure: id, file and (for a CUE song) its slice.
+type Job = (String, PathBuf, Option<(f64, f64)>);
+
+/// Measure every song whose file is on disk, has no ReplayGain tags and wasn't measured yet. An album's songs go
+/// together, so they also get an album gain. Results go into `Library::gains` along the way; returns how many were measured.
+fn measure_library(store: &Arc<Mutex<Store>>, cache: &Path, ff: Option<&Path>, stop: &std::sync::atomic::AtomicBool, progress: impl Fn(usize, usize)) -> usize {
+    use wavy_core::loudness::{gain_db, integrated, Gain};
+    let groups: Vec<Vec<Job>> = {
+        let s = store.lock().unwrap();
+        let ok = |t: &Track| t.anime.is_none() && !t.video && t.kind != "podcast" && t.kind != "radio" && !s.lib.gains.contains_key(&t.id);
+        let job = |t: &Track| crate::gapless::complete_audio_file(t, cache).map(|p| (t.id.clone(), p, t.is_cue().then_some((t.offset, t.duration))));
+        let mut taken = std::collections::HashSet::new();
+        let mut groups: Vec<Vec<Job>> = s.albums().iter().map(|a| a.ids.iter().filter_map(|id| s.lib.tracks.get(id)).filter(|t| ok(t)).filter_map(|t| { taken.insert(t.id.clone()); job(t) }).collect::<Vec<_>>()).filter(|g| !g.is_empty()).collect();
+        groups.extend(s.lib.tracks.values().filter(|t| ok(t) && !taken.contains(&t.id)).filter_map(job).map(|j| vec![j]));
+        groups
+    };
+    let total: usize = groups.iter().map(Vec::len).sum();
+    let (mut done, mut measured, mut unsaved) = (0, 0, 0);
+    progress(0, total);
+    for g in groups {
+        let mut got: Vec<(String, Gain, Vec<f64>)> = Vec::new();
+        for (id, path, span) in g {
+            if stop.load(std::sync::atomic::Ordering::Relaxed) { break; }
+            done += 1;
+            // the file has its own tags (local files only: cached downloads never do)
+            if !path.starts_with(cache) && wavy_core::local::replaygain(&path).is_some() { progress(done, total); continue; }
+            match crate::player::measure(&path, span, ff, stop) {
+                Ok(Some(m)) => if let Some(l) = integrated(m.blocks()) {
+                    got.push((id, Gain { track: gain_db(l), peak: m.peak, album: None, album_peak: None }, m.blocks().to_vec()));
+                },
+                Ok(None) => {}
+                Err(e) => wavy_core::log(&format!("громкость {}: {e}", path.display())),
+            }
+            progress(done, total);
+        }
+        if got.is_empty() { continue; }
+        // the album as one: all its songs' blocks together
+        if got.len() >= 2 {
+            let all: Vec<f64> = got.iter().flat_map(|g| g.2.iter().copied()).collect();
+            let peak = got.iter().map(|g| g.1.peak).fold(0.0, f32::max);
+            if let Some(l) = integrated(&all) { for g in got.iter_mut() { g.1.album = Some(gain_db(l)); g.1.album_peak = Some(peak); } }
+        }
+        measured += got.len();
+        unsaved += got.len();
+        let mut s = store.lock().unwrap();
+        for (id, gain, _) in got { s.lib.gains.insert(id, gain); }
+        if unsaved >= 50 { s.save(); unsaved = 0; }
+    }
+    if unsaved > 0 { store.lock().unwrap().save(); }
+    measured
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A stereo 1 kHz WAV at `db` dBFS.
+    fn wav(path: &Path, db: f64, secs: f64) {
+        let a = 10f64.powf(db / 20.0);
+        let n = (44100.0 * secs) as u32;
+        let mut b = Vec::new();
+        b.extend_from_slice(b"RIFF"); b.extend_from_slice(&(36 + n * 4).to_le_bytes()); b.extend_from_slice(b"WAVEfmt ");
+        b.extend_from_slice(&16u32.to_le_bytes()); b.extend_from_slice(&1u16.to_le_bytes()); b.extend_from_slice(&2u16.to_le_bytes());
+        b.extend_from_slice(&44100u32.to_le_bytes()); b.extend_from_slice(&(44100u32 * 4).to_le_bytes()); b.extend_from_slice(&4u16.to_le_bytes()); b.extend_from_slice(&16u16.to_le_bytes());
+        b.extend_from_slice(b"data"); b.extend_from_slice(&(n * 4).to_le_bytes());
+        for i in 0..n {
+            let x = ((a * (2.0 * std::f64::consts::PI * 1000.0 * i as f64 / 44100.0).sin()) * 32767.0) as i16;
+            b.extend_from_slice(&x.to_le_bytes()); b.extend_from_slice(&x.to_le_bytes());
+        }
+        std::fs::write(path, b).unwrap();
+    }
+
+    #[test]
+    fn measures_songs_and_albums() {
+        let d = std::env::temp_dir().join(format!("wavy-loud-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let mut store = Store::open(&d);
+        for (id, db, album) in [("loc_a", -20.0, "A"), ("loc_b", -30.0, "A"), ("loc_c", -10.0, "")] {
+            let p = d.join(format!("{id}.wav"));
+            wav(&p, db, 4.0);
+            let mut t = wavy_core::local::read_track(&p, &d);
+            t.id = id.into();
+            t.album = album.into();
+            store.lib.tracks.insert(id.into(), t);
+        }
+        let store = Arc::new(Mutex::new(store));
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        assert_eq!(measure_library(&store, &d.join("cache"), None, &stop, |_, _| {}), 3);
+        let g = store.lock().unwrap().lib.gains.clone();
+        // ReplayGain 2.0: −18 LUFS; a 1 kHz sine at X dBFS reads X LUFS
+        assert!((g["loc_a"].track - 2.0).abs() < 0.2, "{:?}", g["loc_a"]);
+        assert!((g["loc_b"].track - 12.0).abs() < 0.2);
+        assert!((g["loc_c"].track + 8.0).abs() < 0.2);
+        assert!(g["loc_c"].album.is_none());
+        // the album as one: louder than its quiet song, quieter than its loud one
+        let album = g["loc_a"].album.unwrap();
+        assert_eq!(Some(album), g["loc_b"].album);
+        assert!(album > 2.0 && album < 12.0, "{album}");
+        assert!((g["loc_a"].album_peak.unwrap() - 0.1).abs() < 0.01);
+        // measured songs aren't measured again
+        assert_eq!(measure_library(&store, &d.join("cache"), None, &stop, |_, _| {}), 0);
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
