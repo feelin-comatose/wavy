@@ -28,6 +28,7 @@ mod tagfix;
 mod hifi;
 mod wasapi;
 mod listen;
+mod gapless;
 use theme::p as th;
 
 use eframe::egui::{self, Align, Align2, Color32, ColorImage, CornerRadius, FontId, Id, Layout, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, TextureOptions, Vec2};
@@ -400,6 +401,9 @@ struct App {
     wifi: Option<(String, wavy_core::wifisync::Server)>,
     /// track for which the crossfade has already started
     xfaded: Option<String>,
+    /// gapless: the next song queued behind the current one, and one that couldn't be (not retried)
+    gapless: Option<String>,
+    gapless_skip: Option<String>,
     tray: Option<(tray::Tray, Receiver<tray::Cmd>)>,
     /// commands from later Wavy launches (show the window / quit after an update)
     instance: Option<Receiver<instance::Cmd>>,
@@ -506,7 +510,7 @@ impl App {
             show_video: false, fullscreen: false, video: None, video_loading: None, video_dl: None, video_error: None, upd: None, upd_checked: None, started: Instant::now(), pre_fullscreen: None, restore_window: None,
             _hotkeys: hotkeys, hk_rx, hk_keys, hk_capture: None,
             media_info: None, audio_sel: 0, sub_sel: None, watched_mark: None,
-            ff, reload_after_ff: false, exporting: false, cut_retries: None, counted: None, drag_ids: None, drop_at: None, hover_row: None, drag_queue: None, muted_vol: 0.0, focus_filter: false, quitting: false, sleep: None, radio: Vec::new(), show_lyrics: false, lyrics: None, lyrics_line: None, stats_period: 0, skips: None, auto_skipped: HashSet::new(), next_ep: None, stay_ep: None, shiki_code: String::new(), twitch: None, sr_tx, sr_rx, skip_vote: Default::default(), remote: { let (t, r) = channel(); (Default::default(), Default::default(), t, r) }, reward_bind: false, themes_busy: None, palette: None, docs_anchor: None, sound_open: false, acc: AccState::Off, google_login: None, wave_on: false, wave_busy: false, foryou: Default::default(), artist: Default::default(), hifi: Default::default(), lfm_np: None, lfm_done: None, lfm_started: 0, lfm_token: None, twitch_device: None, sr_last: Default::default(), sr_by: HashMap::new(), cache_size: None, cache_trimmed: Instant::now() - Duration::from_secs(3600), cache_counting: false, wifi: None, xfaded: None, tray: None, instance: None, cjk_loaded: false, cjk_check: Instant::now() - Duration::from_secs(60), api_rx, addon_list: Vec::new(), addon_run: Default::default(), api_token, api_pushed: Instant::now(), devices: None, undo: None, watch_checked: Instant::now() - Duration::from_secs(290), releases_checked: Instant::now() - Duration::from_secs(6 * 3600 - 60), releases_busy: false, watch_busy: Default::default(), station: None, radio_retry: None, lb_input: String::new(), lb_busy: false, spectrum: viz::Spectrum::new(32), al_input: String::new(), al_busy: false, sub_form: Default::default(), romaji: None, listen: Default::default(), bg_tex: None,
+            ff, reload_after_ff: false, exporting: false, cut_retries: None, counted: None, drag_ids: None, drop_at: None, hover_row: None, drag_queue: None, muted_vol: 0.0, focus_filter: false, quitting: false, sleep: None, radio: Vec::new(), show_lyrics: false, lyrics: None, lyrics_line: None, stats_period: 0, skips: None, auto_skipped: HashSet::new(), next_ep: None, stay_ep: None, shiki_code: String::new(), twitch: None, sr_tx, sr_rx, skip_vote: Default::default(), remote: { let (t, r) = channel(); (Default::default(), Default::default(), t, r) }, reward_bind: false, themes_busy: None, palette: None, docs_anchor: None, sound_open: false, acc: AccState::Off, google_login: None, wave_on: false, wave_busy: false, foryou: Default::default(), artist: Default::default(), hifi: Default::default(), lfm_np: None, lfm_done: None, lfm_started: 0, lfm_token: None, twitch_device: None, sr_last: Default::default(), sr_by: HashMap::new(), cache_size: None, cache_trimmed: Instant::now() - Duration::from_secs(3600), cache_counting: false, wifi: None, xfaded: None, gapless: None, gapless_skip: None, tray: None, instance: None, cjk_loaded: false, cjk_check: Instant::now() - Duration::from_secs(60), api_rx, addon_list: Vec::new(), addon_run: Default::default(), api_token, api_pushed: Instant::now(), devices: None, undo: None, watch_checked: Instant::now() - Duration::from_secs(290), releases_checked: Instant::now() - Duration::from_secs(6 * 3600 - 60), releases_busy: false, watch_busy: Default::default(), station: None, radio_retry: None, lb_input: String::new(), lb_busy: false, spectrum: viz::Spectrum::new(32), al_input: String::new(), al_busy: false, sub_form: Default::default(), romaji: None, listen: Default::default(), bg_tex: None,
         };
         app.fix_episode_numbers();
         if s.yt_account && !s.yt_cookies.is_empty() { app.connect_account(&cc.egui_ctx); }
@@ -1772,6 +1776,7 @@ impl App {
             if Instant::now() >= t { self.sleep = None; if self.audio.is_playing() { self.audio.pause(); self.push_state(); } self.toast(l!("Таймер сна: спокойной ночи", "Sleep timer: good night"), false); }
             else { ctx.request_repaint_after(Duration::from_secs(1)); }
         }
+        self.gapless_tick(ctx);
         // crossfade: N seconds before the end start the next track while this one fades out
         if st.crossfade > 0.0 && !self.loading && self.audio.is_playing() && !self.audio.exclusive_active() && self.sleep != Some(Sleep::EndOfTrack) && st.repeat != "one" {
             if let Some(t) = self.current.clone() {
@@ -5331,13 +5336,26 @@ fn gone_from_youtube(err: &str) -> bool {
 }
 
 /// Audio for a YouTube track: finished file from the cache → stream through rustypipe (plays from the first KB) → yt-dlp.
+/// Where an online song's audio is cached: server songs keep their format, the rest (YouTube, other sites) are m4a.
+/// Podcasts and radio aren't cached this way.
+fn audio_cache_path(t: &Track, cache: &Path) -> Option<PathBuf> {
+    match t.kind.as_str() {
+        "subsonic" => {
+            let (_, suffix) = wavy_core::subsonic::parse_ref(t.url.as_deref().unwrap_or(""))?;
+            Some(cache.join(format!("{}.sub.{suffix}", wavy_core::sha16(t.id.as_bytes()))))
+        }
+        "podcast" | "radio" | "local" => None,
+        _ => Some(cache.join(format!("{}.s.m4a", wavy_core::sha16(t.url.clone().unwrap_or_default().as_bytes())))),
+    }
+}
+
 fn fetch_audio(yt: &YouTube, t: &Track, cache: &Path) -> Result<AudioSrc, String> {
     let _ = std::fs::create_dir_all(cache);
     // own music server: the original file, streamed into the cache (replays come from the cache)
     if t.kind == "subsonic" {
         let srv = wavy_core::subsonic::current().ok_or(l!("сервер с музыкой не подключён (Настройки → Свой сервер)", "the music server isn't connected (Settings → Own server)"))?;
-        let (song, suffix) = wavy_core::subsonic::parse_ref(t.url.as_deref().unwrap_or("")).ok_or("bad server track")?;
-        let path = cache.join(format!("{}.sub.{suffix}", wavy_core::sha16(t.id.as_bytes())));
+        let (song, _) = wavy_core::subsonic::parse_ref(t.url.as_deref().unwrap_or("")).ok_or("bad server track")?;
+        let path = audio_cache_path(t, cache).ok_or("bad server track")?;
         if wavy_core::stream::is_complete(&path) { return Ok(AudioSrc::File(path)); }
         let dl = wavy_core::stream::Download::start(wavy_core::subsonic::stream_url(&srv, song), path, None);
         if dl.wait_for(200 * 1024, Duration::from_secs(30)) { return Ok(AudioSrc::Stream(dl)); }
@@ -5357,8 +5375,7 @@ fn fetch_audio(yt: &YouTube, t: &Track, cache: &Path) -> Result<AudioSrc, String
         dl.cancel();
         return Err(e);
     }
-    let key = t.url.clone().unwrap_or_default();
-    let path = cache.join(format!("{}.s.m4a", wavy_core::sha16(key.as_bytes())));
+    let path = audio_cache_path(t, cache).unwrap_or_default();
     if wavy_core::stream::is_complete(&path) { return Ok(AudioSrc::File(path)); }
     if let Some(vid) = &t.video_id {
         match yt.direct(vid, false) {

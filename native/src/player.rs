@@ -32,6 +32,15 @@ pub struct Audio {
     pub notice: Option<String>,
     /// the last reason exclusive mode didn't work (told once, not on every song)
     excl_err: String,
+    /// gapless: the next song, already queued behind the current one in the same output
+    queued: Option<Queued>,
+}
+
+/// A song appended behind the playing one, so it starts on the very next sample (no gap).
+struct Queued {
+    pos: crate::fx::Pos,
+    duration: f64,
+    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// Names of the output devices the system offers right now (for the picker in the Sound window).
@@ -44,7 +53,7 @@ pub fn output_devices() -> Vec<String> {
 
 impl Audio {
     pub fn new(device: &str) -> Self {
-        let mut a = Self { _sink: None, player: None, duration: 0.0, loaded: false, error: None, stream: None, volume: 1.0, play_after: false, ffmpeg: None, fx: Default::default(), pos: Default::default(), fading: Vec::new(), fade_in: None, device: device.to_string(), rg_album: false, exclusive: false, excl: None, notice: None, excl_err: String::new() };
+        let mut a = Self { _sink: None, player: None, duration: 0.0, loaded: false, error: None, stream: None, volume: 1.0, play_after: false, ffmpeg: None, fx: Default::default(), pos: Default::default(), fading: Vec::new(), fade_in: None, device: device.to_string(), rg_album: false, exclusive: false, excl: None, notice: None, excl_err: String::new(), queued: None };
         a.open();
         a
     }
@@ -84,6 +93,7 @@ impl Audio {
         self.fade_in = None;
         self.player = None;
         self._sink = None;
+        self.queued = None;
     }
 
     /// Whether there's somewhere to output audio.
@@ -117,6 +127,7 @@ impl Audio {
     pub fn load_stream(&mut self, dl: wavy_core::stream::Download, volume: f32) -> Result<(), String> {
         self.excl = None;
         if self.player.is_none() { self.open(); }
+        self.queued = None;
         let p = self.player.as_ref().ok_or_else(|| self.error.clone().unwrap_or_default())?;
         p.clear();
         self.loaded = false;
@@ -141,6 +152,7 @@ impl Audio {
         if self.player.is_none() { self.open(); }
         self.stream = None;
         self.volume = volume;
+        self.queued = None;
         let p = self.player.as_ref().ok_or_else(|| self.error.clone().unwrap_or_default())?;
         p.clear();
         self.loaded = false;
@@ -157,6 +169,47 @@ impl Audio {
 
     /// A seek waiting for the download (for the "buffering…" indicator).
     pub fn buffering(&self) -> bool { self.stream.as_ref().is_some_and(|s| s.1.is_some()) }
+
+    /// Gapless: append the next song (a complete local or cached audio file) behind the playing one,
+    /// so the output goes from the last sample of this song to the first of the next with nothing between.
+    /// Only for the normal output, and only once the current song is fully downloaded.
+    pub fn queue_next(&mut self, path: &Path, rg_album: bool) -> Result<(), String> {
+        if self.excl.is_some() || self.queued.is_some() || !self.loaded { return Err("busy".into()); }
+        if self.stream.as_ref().is_some_and(|(dl, pending)| !dl.done() || pending.is_some()) { return Err("still downloading".into()); }
+        let p = self.player.as_ref().ok_or("no output")?;
+        let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+        let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+        let mut b = rodio::Decoder::builder().with_data(std::io::BufReader::new(f)).with_byte_len(len).with_seekable(true).with_gapless(true);
+        if let Some(ext) = path.extension().and_then(|e| e.to_str()) { b = b.with_hint(ext); }
+        let dec = b.build().map_err(|e| e.to_string())?;
+        let duration = rodio::Source::total_duration(&dec).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let pos = crate::fx::Pos::default();
+        let src = Cancel { inner: dec, cancel: cancel.clone() };
+        p.append(crate::fx::Fx::new(src, self.fx.clone(), pos.clone()).with_replaygain(wavy_core::local::replaygain_of(path, rg_album)));
+        self.queued = Some(Queued { pos, duration, cancel });
+        Ok(())
+    }
+
+    /// Whether a next song is queued for a gapless start.
+    pub fn has_queued(&self) -> bool { self.queued.is_some() }
+
+    /// Forget the queued next song: it ends at once when its turn comes, so the player sees the current one finish.
+    pub fn cancel_next(&mut self) {
+        if let Some(q) = self.queued.take() { q.cancel.store(true, std::sync::atomic::Ordering::Relaxed); }
+    }
+
+    /// Call every frame: true once the queued song has started playing (the previous one just ended).
+    /// From here on position and duration are the new song's.
+    pub fn take_advanced(&mut self) -> bool {
+        if !self.queued.as_ref().is_some_and(|q| q.pos.get() > 0.0) { return false; }
+        let q = self.queued.take().unwrap();
+        self.pos = q.pos;
+        self.duration = q.duration;
+        self.stream = None; // the previous song's download is complete; the new one plays from a file
+        self.play_after = false;
+        true
+    }
 
     /// Call every frame: once the stream has downloaded, perform the pending seek.
     pub fn poll(&mut self) {
@@ -200,6 +253,7 @@ impl Audio {
         if self.exclusive && !wavy_core::local::VIDEO_EXT.contains(&ext.as_str()) {
             self.stream = None;
             if let Some(p) = &self.player { p.clear(); }
+            self.queued = None;
             match self.load_exclusive(path, volume) {
                 Ok(()) => { self.excl_err.clear(); return Ok(()); }
                 Err(e) => {
@@ -212,6 +266,7 @@ impl Audio {
         if self.player.is_none() { self.open(); }
         self.stream = None;
         self.volume = volume;
+        self.queued = None;
         let p = self.player.as_ref().ok_or_else(|| self.error.clone().unwrap_or_default())?;
         p.clear();
         self.loaded = false;
@@ -260,6 +315,7 @@ impl Audio {
 
     pub fn stop(&mut self) {
         self.play_after = false;
+        self.queued = None;
         self.excl = None;
         if let Some(p) = &self.player { p.clear(); }
         self.loaded = false;
@@ -295,6 +351,8 @@ impl Audio {
     /// Crossfade: the current track moves to a separate player and fades out over `secs`; the next one will fade in.
     pub fn begin_crossfade(&mut self, secs: f32) {
         if self.excl.is_some() { return; } // exclusive mode plays one song at a time
+        if self._sink.is_none() || self.player.is_none() { return; }
+        self.cancel_next();
         let Some(sink) = &self._sink else { return };
         let Some(old) = self.player.take() else { return };
         let dl = self.stream.take().map(|(d, _)| d);
@@ -346,6 +404,25 @@ impl Audio {
         if let Some(x) = &self.excl { return self.loaded && x.finished(); }
         self.loaded && self.player.as_ref().is_some_and(|p| p.empty())
     }
+}
+
+/// A source that can be told to end early (a queued song the queue no longer wants).
+struct Cancel<S> { inner: S, cancel: std::sync::Arc<std::sync::atomic::AtomicBool> }
+
+impl<S: rodio::Source> Iterator for Cancel<S> {
+    type Item = rodio::Sample;
+    fn next(&mut self) -> Option<rodio::Sample> {
+        if self.cancel.load(std::sync::atomic::Ordering::Relaxed) { return None; }
+        self.inner.next()
+    }
+}
+
+impl<S: rodio::Source> rodio::Source for Cancel<S> {
+    fn current_span_len(&self) -> Option<usize> { self.inner.current_span_len() }
+    fn channels(&self) -> rodio::ChannelCount { self.inner.channels() }
+    fn sample_rate(&self) -> rodio::SampleRate { self.inner.sample_rate() }
+    fn total_duration(&self) -> Option<Duration> { self.inner.total_duration() }
+    fn try_seek(&mut self, pos: Duration) -> Result<(), rodio::source::SeekError> { self.inner.try_seek(pos) }
 }
 
 /// Audio track from a video file (MP4/MOV) through symphonia — with an explicit audio track choice.
@@ -563,5 +640,51 @@ impl rodio::Source for FfAudio {
     fn try_seek(&mut self, pos: Duration) -> Result<(), rodio::source::SeekError> {
         let _ = self.spawn(pos.as_secs_f64());
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rodio::buffer::SamplesBuffer;
+    use std::sync::{atomic::AtomicBool, Arc};
+
+    fn block(v: f32, frames: usize) -> SamplesBuffer {
+        SamplesBuffer::new(std::num::NonZero::new(2).unwrap(), std::num::NonZero::new(44100).unwrap(), vec![v; frames * 2])
+    }
+
+    /// Two songs in one player follow each other sample by sample: no silence between them,
+    /// and the second song's position moves only once it is actually heard.
+    #[test]
+    fn queued_song_follows_without_a_gap() {
+        let (player, mut out) = rodio::Player::new();
+        let fx = crate::fx::Shared::default();
+        let (p1, p2) = (crate::fx::Pos::default(), crate::fx::Pos::default());
+        player.append(crate::fx::Fx::new(block(0.25, 1000), fx.clone(), p1.clone()));
+        player.append(crate::fx::Fx::new(Cancel { inner: block(0.5, 1000), cancel: Arc::new(AtomicBool::new(false)) }, fx, p2.clone()));
+        player.play();
+        let first: Vec<f32> = out.by_ref().take(2000).collect();
+        assert!(first.iter().all(|x| (*x - 0.25).abs() < 1e-3), "first song intact");
+        assert_eq!(p2.get(), 0.0, "the next song hasn't started yet");
+        let second: Vec<f32> = out.by_ref().take(2000).collect();
+        assert!(second.iter().all(|x| (*x - 0.5).abs() < 1e-3), "the next song starts on the very next sample: {:?}", &second[..8]);
+        assert!(p2.get() > 0.0);
+    }
+
+    /// A queued song the queue no longer wants ends at once: the player sees the current one finish.
+    #[test]
+    fn cancelled_song_is_skipped() {
+        let (player, mut out) = rodio::Player::new();
+        let fx = crate::fx::Shared::default();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let p2 = crate::fx::Pos::default();
+        player.append(crate::fx::Fx::new(block(0.25, 100), fx.clone(), Default::default()));
+        player.append(crate::fx::Fx::new(Cancel { inner: block(0.5, 100), cancel: cancel.clone() }, fx, p2.clone()));
+        player.play();
+        cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        let all: Vec<f32> = out.by_ref().take(1000).collect();
+        assert!(all.iter().all(|x| (*x - 0.5).abs() > 0.1), "nothing of the cancelled song is heard");
+        assert_eq!(p2.get(), 0.0);
+        assert!(player.empty());
     }
 }
