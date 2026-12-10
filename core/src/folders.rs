@@ -141,7 +141,8 @@ mod tests {
         assert!(q.subs.is_empty());
         // "/" holds two branches: each collapsed to where it splits or has files
         let slash = listing(files(&v), Some(Path::new("/")));
-        assert_eq!(slash.subs.iter().map(|s| s.label.as_str()).collect::<Vec<_>>(), vec!["home/u/Music", "media/usb/Deep/Er"]);
+        // labels use the system's separator (backslashes on Windows)
+        assert_eq!(slash.subs.iter().map(|s| s.label.replace('\\', "/")).collect::<Vec<_>>(), vec!["home/u/Music", "media/usb/Deep/Er"]);
         assert_eq!(all_under(files(&v), Path::new("/home/u/Music/Rock")), vec!["c", "a", "b"]);
         let c = crumbs(files(&v[..5]), Path::new("/home/u/Music/Rock/Queen"));
         assert_eq!(c, vec![("Rock".to_string(), PathBuf::from("/home/u/Music/Rock")), ("Queen".to_string(), PathBuf::from("/home/u/Music/Rock/Queen"))]);
