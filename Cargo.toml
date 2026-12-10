@@ -8,3 +8,8 @@ lto = true
 codegen-units = 1
 strip = true
 panic = "abort"
+
+# rustypipe 0.11.4 with one fix: a failed visitor-data request returns an error instead of panicking
+# (with panic = "abort" a network hiccup killed the app). Drop this once upstream fixes it.
+[patch.crates-io]
+rustypipe = { path = "vendor/rustypipe" }
