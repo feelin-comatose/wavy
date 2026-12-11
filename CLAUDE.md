@@ -30,6 +30,8 @@ Android (from `android/`):
 ./gradlew assembleRelease -PwavyBuild=N
 ```
 
+Android test classes are picked by name: `*LogicTest` is plain JUnit and is what CI runs; `*ScreenshotTest` and `*Check` (e.g. `MediaServerCheck`) use Robolectric and run only when asked; `*LiveTest` needs the network and is skipped unless `-Plive=true` (`./gradlew testDebugUnitTest -Plive=true --tests '*LiveTest*'`; the music-server check also needs `WAVY_SUBSONIC="<url> <user> <password>"`). A new test CI should run must end in `LogicTest`. Building needs an SDK: `ANDROID_HOME` or a gitignored `android/local.properties` with `sdk.dir`.
+
 ## Release and auto-update
 
 Every push to `main` runs `.github/workflows/release.yml`. It runs `wavy-core` tests, then builds `Wavy.exe` on Windows and `ffmpeg.exe` (from `scripts/build-ffmpeg.sh`). On Linux it runs `LogicTest` and builds a signed `Wavy.apk`, and the `memory` job runs `scripts/mem-check.py` and the `wavy-native` tests; if that fails (a test, or over 100 MB while playing music), nothing is released. A `macos` job builds `Wavy-macos.zip` and `Wavy-macos-arm64` best-effort (`continue-on-error`: it never blocks a release). It then publishes GitHub release `build-<run_number>`. The build number is baked in: `WAVY_BUILD` env for Rust (`native/src/update.rs`) and `-PwavyBuild` for Android (`versionCode`). Both apps compare it with the latest release and update themselves, so a local build (no `WAVY_BUILD`) never auto-updates. Pushing to `main` therefore ships to users. Since the Windows job runs the `wavy-core` tests, tests must not assume `/` as the path separator (compare `PathBuf`s, or turn `\` into `/` before comparing strings).
@@ -51,7 +53,7 @@ Every push to `main` runs `.github/workflows/release.yml`. It runs `wavy-core` t
   - `ffmpeg.rs`: the minimal ffmpeg (`scripts/build-ffmpeg.sh`) downloaded on first need (Windows; Linux/macOS use the system one). `EXTRA_AUDIO` maps extensions only ffmpeg plays to the decoder they need; `outdated_for` + `mark_outdated` re-download an older build that lacks it (once per run). Adding a format: its demuxer/decoder in the script, the extension in `EXTRA_AUDIO`, `local::AUDIO_EXT` and `AUDIO_FILTER` in `main.rs`.
   - `anime.rs` / `media.rs`: episode filename parsing, MKV tracks and subtitles.
   - `shazam.rs`: audio fingerprint.
-  - Integrations: Twitch, Discord, Last.fm, Shikimori, AniSkip, LRCLIB, AnimeThemes.
+  - Integrations: Twitch, Discord, Last.fm, ListenBrainz, Shikimori, AniList, AniSkip, LRCLIB, AnimeThemes.
   - Embedded HTTP servers: `overlay.rs` (OBS overlay, port 3737, SSE; also the addon API under `/api/v1`, token required) and `wifisync.rs` (phone sync and remote, port 3738, PIN).
   - `romaji.rs`: romaji for Japanese lyrics; kanji readings from `core/assets/romaji-dict.tsv.gz` (common JMdict words, CC BY-SA 4.0 — keep the credit in README). Rebuild it with `python3 scripts/build-romaji-dict.py`; fix wrong lyric readings through its `OVERRIDES`/`STEM_OVERRIDES`, then rebuild.
   - `radio.rs`: internet radio (Icecast/SHOUTcast, `.pls`/`.m3u`): a thread buffers the stream and strips ICY titles. `subsonic.rs`: own music server (Navidrome, Jellyfin…) through the Subsonic API; only a salted token is stored, never the password.
@@ -139,6 +141,7 @@ A separate Kotlin implementation with no shared code. Several algorithms are del
   - The home-screen widget is a plain `AppWidgetProvider` + `RemoteViews` (`widget/PlayerWidget.kt`); its system-shown labels live in `res/values*/strings.xml`, everything at runtime uses `L()`.
   - Logic tests run without Robolectric; if Gradle can't resolve the test classpath offline, they can be run with plain JUnit from `android/app` (`MarkdownLogicTest` reads `../../docs`).
   - YouTube goes through NewPipeExtractor in `yt/`.
+  - `player/MediaCache.kt` is the shared audio cache (only `wavy://` URIs go through it, keyed by that address rather than the expiring stream link); `data/Offline.kt` downloads YouTube tracks into `files/offline/` for offline play; `update/Updater.kt` is the self-update against GitHub releases.
 
 ## Product constraints
 
