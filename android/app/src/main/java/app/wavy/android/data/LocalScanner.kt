@@ -27,7 +27,7 @@ object LocalScanner {
                 out += Track(
                     id = "and_a_$id", type = "local", path = uri.toString(),
                     title = c.getString(1) ?: L("Без названия", "Untitled"),
-                    artist = c.getString(2)?.takeIf { it != "<unknown>" } ?: L("Неизвестный исполнитель", "Unknown artist"),
+                    artist = c.getString(2)?.takeIf { it != "<unknown>" } ?: if (Lang.en) "Unknown artist" else "Неизвестный исполнитель",
                     album = c.getString(3) ?: "", duration = c.getLong(5) / 1000.0,
                     cover = art.toString(), addedAt = c.getLong(6) * 1000,
                 )

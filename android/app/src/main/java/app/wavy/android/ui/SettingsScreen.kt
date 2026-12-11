@@ -1,6 +1,7 @@
 package app.wavy.android.ui
 
 import app.wavy.android.data.L
+import app.wavy.android.data.Lang
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -76,9 +77,9 @@ fun SettingsScreen(
         Header(L("Настройки", "Settings"))
 
         Section("Язык · Language") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("en" to "English", "ru" to "Русский").forEach { (code, name) ->
-                    Pill(name, primary = s.lang == code) { Store.settings { it.copy(lang = code) } }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Lang.list.forEach { (code, name) ->
+                    Pill(name, primary = s.lang == code || (s.lang.isEmpty() && code == "en")) { Store.settings { it.copy(lang = code) } }
                 }
             }
         }

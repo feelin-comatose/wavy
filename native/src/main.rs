@@ -2295,7 +2295,7 @@ impl App {
     fn cjk_tick(&mut self, ctx: &egui::Context) {
         if self.cjk_loaded || self.cjk_check.elapsed() < Duration::from_secs(2) { return; }
         self.cjk_check = Instant::now();
-        let found = {
+        let found = wavy_core::i18n::code() == "ja" || {
             let s = self.store.lock().unwrap();
             s.lib.tracks.values().any(|t| has_cjk(&t.title) || has_cjk(&t.artist) || has_cjk(&t.album))
                 || s.lib.playlists.iter().any(|p| has_cjk(&p.name))
@@ -4561,9 +4561,11 @@ impl App {
                     ui.label(RichText::new(l!("Настройки", "Settings")).size(20.0).family(bold()));
                     egui::ScrollArea::vertical().max_height(560.0).show(ui, |ui| {
                         section(ui, "Язык · Language");
-                        ui.horizontal(|ui| {
-                            for (code, name) in wavy_core::i18n::LANGS {
-                                if ui.selectable_label(s.lang == *code || (s.lang.is_empty() && *code == "en"), *name).clicked() && s.lang != *code { acts.push(Act::Settings(json!({"lang": code}))); }
+                        ui.horizontal_wrapped(|ui| {
+                            for (code, name, _) in wavy_core::i18n::LANGS {
+                                // "日本語" needs the CJK font, which loads only once Japanese is on (or shows up elsewhere)
+                                let name = if has_cjk(name) && !self.cjk_loaded { "Japanese" } else { *name };
+                                if ui.selectable_label(s.lang == *code || (s.lang.is_empty() && *code == "en"), name).clicked() && s.lang != *code { acts.push(Act::Settings(json!({"lang": code}))); }
                             }
                         });
                         section(ui, l!("Тема", "Theme"));

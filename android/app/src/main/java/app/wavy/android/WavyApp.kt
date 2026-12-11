@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 class WavyApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        app.wavy.android.data.Lang.reader = { name -> runCatching { assets.open(name).bufferedReader().use { it.readText() } }.getOrNull() }
         Store.init(this)
         app.wavy.android.data.Offline.init(filesDir)
         app.wavy.android.data.Lyrics.init(filesDir)

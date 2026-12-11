@@ -6,7 +6,7 @@ right away and are saved on their own.
 
 This guide is also inside the app. PC: **Help** at the bottom of the sidebar, `F1`, or "All
 settings explained" in Settings. Phone: Settings → "All settings explained". It's in the app's
-language.
+language (in English for languages other than English and Russian).
 
 Each section below says where it applies: **PC**, **phone**, or both. The PC and the phone keep
 their settings separately (syncing moves playlists and tracks, not settings).
@@ -23,8 +23,9 @@ Contents:
 
 ## Language
 
-**PC, phone.** English (the default for new installs) or Russian, at the very top of Settings. It switches instantly, without a
-restart. On the PC the tray menu follows after a restart.
+**PC, phone.** English (the default for new installs), Russian, Ukrainian, Spanish, German or Japanese, at the very top of
+Settings. It switches instantly, without a restart. On the PC the tray menu follows after a restart. The help pages exist in
+English and Russian; with another language they show in English.
 
 ## Theme
 

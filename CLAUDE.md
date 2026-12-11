@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Wavy is a music and anime player. There is a desktop app (Rust, egui; Windows primary, Linux works, macOS on Apple Silicon builds in CI but is barely tested) and an Android app (Kotlin, Jetpack Compose, Media3). Code comments and commit messages are in English (so the project is easy to fork). The default UI language is English (new installs; existing ones keep their saved `lang`); every user-visible string exists in English and Russian (see "Translations").
+Wavy is a music and anime player. There is a desktop app (Rust, egui; Windows primary, Linux works, macOS on Apple Silicon builds in CI but is barely tested) and an Android app (Kotlin, Jetpack Compose, Media3). Code comments and commit messages are in English (so the project is easy to fork). The default UI language is English (new installs; existing ones keep their saved `lang`); every user-visible string exists in English and Russian in the code, and in Ukrainian, Spanish, German and Japanese in catalogs (see "Translations").
 
 ## Commands
 
@@ -104,8 +104,9 @@ Every push to `main` runs `.github/workflows/release.yml`. It runs `wavy-core` t
   - `lf!("ру {x}", "en {x}", args…)` works like `format!`.
   - Both macros are exported from `core/src/i18n.rs` and available everywhere in `native` through `#[macro_use] extern crate wavy_core`.
   - Strings inside `const` tables (EQ presets, hotkey labels, smart playlists) stay Russian and go through `wavy_core::i18n::tr()` at display time; add new ones to its match.
-  - The language is a global flag set from `settings.lang` (`i18n::set`: "ru" is Russian, anything else English). Until `set` runs the flag is Russian, so unit tests can assert Russian text; avoid switching it in tests, which run in parallel.
+  - The language is a global set from `settings.lang` (`i18n::set`: "ru" Russian, a catalog code that language, anything else English; `i18n::en()` means "not Russian", for content that exists only in Russian and English: help pages, anime titles, the overlay). Until `set` runs it is Russian, so unit tests can assert Russian text; avoid switching it in tests, which run in parallel.
 - **Kotlin:** `L("ру", "en")` in `data/Lang.kt` (a Compose state, so the UI recomposes on change; English until settings load).
+- **Other languages** (`uk`, `es`, `de`, `ja`; list in `i18n::LANGS` and `Lang.list`): catalogs `core/assets/i18n/<code>.json` map the English text to its translation; both apps read them (Rust `include_str!`, Android bundles the folder as assets). `lf!`/Kotlin templates are matched by their English template (`{x}` placeholders; a Kotlin `"$x"`/`"${e}"` is keyed as `{x}`/`{e}`) and the values are moved into the translation, so placeholders must stay identical (anonymous `{}` stay in English order). A text a catalog lacks shows in English. **Every new or changed English text needs its four translations**: `python3 scripts/i18n.py missing <code>` lists what a catalog lacks, `check` reports missing/unused entries, and the `catalogs_complete` test in `core/src/i18n.rs` (run by CI) fails on any of them. Values stored in the library (e.g. "Unknown artist" in `local.rs`) stay Russian/English, never a catalog language.
 
 ## In-app help
 

@@ -103,7 +103,8 @@ pub fn read_track(file: &Path, covers: &Path) -> Track {
         video_id: None,
         url: None,
         title: file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
-        artist: l!("Неизвестный исполнитель", "Unknown artist").into(),
+        // stored, so not in a catalog language: `musicbrainz::unknown_artist` recognizes these two
+        artist: if crate::i18n::en() { "Unknown artist" } else { "Неизвестный исполнитель" }.into(),
         album: String::new(),
         duration: 0.0,
         cover: None,

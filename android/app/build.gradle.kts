@@ -14,6 +14,8 @@ android {
 
     // docs/*.md are shown inside the app (Settings → "All settings explained")
     sourceSets["main"].assets.srcDir("../../docs")
+    // interface translations beyond Russian and English, shared with the desktop app
+    sourceSets["main"].assets.srcDir("../../core/assets/i18n")
 
     defaultConfig {
         applicationId = "app.wavy.android"
